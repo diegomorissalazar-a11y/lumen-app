@@ -41,23 +41,27 @@
   </div>
 </div>
 
-<!-- ══════ MODAL: EXPORTAR LECTURA ══════ -->
+<!-- ══════ MODAL: COPIAR HISTORIAL DE LECTURA ══════ -->
 <div id="modal-exportar-lectura" class="modal-overlay" style="display:none;">
-  <div class="modal" style="max-height:90vh;display:flex;flex-direction:column;">
+  <div class="modal" style="max-width:420px;">
     <div class="modal-handle"></div>
-    <div class="modal-header" style="flex-shrink:0;">
-      <div class="modal-title">📊 Exportar historial de lectura</div>
-      <button class="modal-close" onclick="document.getElementById('modal-exportar-lectura').style.display='none'">✕</button>
+    <div class="modal-header">
+      <div class="modal-title">Copiar historial de lectura</div>
+      <button class="modal-close" onclick="closeModal('modal-exportar-lectura')" aria-label="Cerrar">✕</button>
     </div>
-    <div style="padding:0 16px 16px;display:flex;flex-direction:column;flex:1;overflow:hidden;">
-      <p style="font-size:12px;color:var(--ink4);margin-bottom:10px;flex-shrink:0;">Resumen semanal + datos crudos CSV. Copia y pega en el chat para análisis.</p>
-      <textarea id="exportar-lectura-output" readonly
-        style="flex:1;min-height:280px;font-family:monospace;font-size:11px;line-height:1.5;border:1.5px solid var(--border);border-radius:4px;padding:10px;background:var(--cream2);resize:none;color:var(--ink2);"></textarea>
-      <div style="display:flex;gap:8px;margin-top:10px;flex-shrink:0;">
-        <button class="btn btn-primary" onclick="copiarExportLectura()" style="flex:1;">📋 Copiar al portapapeles</button>
-        <button class="btn btn-secondary" onclick="document.getElementById('modal-exportar-lectura').style.display='none'" style="flex:1;">Cerrar</button>
+    <div style="padding:0 16px 16px;">
+      <label for="exportar-lectura-periodo" style="display:block;font-size:12px;font-weight:700;margin-bottom:7px;">Período</label>
+      <select class="input" id="exportar-lectura-periodo" onchange="generarExportLectura()" style="width:100%;margin-bottom:10px;">
+        <option value="6">Últimos 6 meses</option>
+        <option value="12" selected>Últimos 12 meses</option>
+        <option value="24">Últimos 24 meses</option>
+      </select>
+      <div id="exportar-lectura-resumen" style="font-size:11px;color:var(--ink4);margin:0 0 12px;" aria-live="polite"></div>
+      <textarea id="exportar-lectura-output" readonly aria-label="Historial para copiar" style="position:absolute;left:-10000px;width:1px;height:1px;opacity:0" tabindex="-1"></textarea>
+      <div style="display:flex;gap:8px;">
+        <button type="button" class="btn btn-primary btn-sm" onclick="copiarExportLectura()" style="flex:1;">▤ Copiar historial</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('modal-exportar-lectura')">Cerrar</button>
       </div>
     </div>
   </div>
 </div>
-

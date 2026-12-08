@@ -10,10 +10,14 @@ function exportarLectura() {
 
 function generarExportLectura() {
   // Fuente única compartida con Inicio, Mi Año y Estadísticas.
-  const registros = getReadingDailyRecords();
-
+  const months = Number(document.getElementById('exportar-lectura-periodo')?.value || 12);
+  const today = typeof todaySantiagoStr === 'function' ? todaySantiagoStr() : new Date().toISOString().slice(0,10);
+  const start = readingExportStartDate(today, months);
+  const registros = getReadingDailyRecords().filter(r => r.fecha >= start && r.fecha <= today);
+  const summary = document.getElementById('exportar-lectura-resumen');
+  if (summary) summary.textContent = `${months} meses · ${start} a ${today} · ${registros.length} registros · ${new Set(registros.map(r => r.libroId || r.titulo)).size} libros`;
   if (!registros.length) {
-    document.getElementById('exportar-lectura-output').value = 'Sin registros de lectura diaria encontrados.';
+    document.getElementById('exportar-lectura-output').value = `HISTORIAL DE LECTURA — LUMEN\nPeríodo: ${start} a ${today}\nSin registros de lectura diaria en el período.`;
     return;
   }
 
@@ -33,21 +37,22 @@ function generarExportLectura() {
   lineas.push('═══════════════════════════════════════════════');
   lineas.push('EXPORTACIÓN DE LECTURA — LUMEN');
   lineas.push('Generado: ' + new Date().toLocaleString('es-CL', { timeZone: LUMEN_TZ }));
+  lineas.push('Período: ' + start + ' a ' + today + ' (' + months + ' meses)');
   lineas.push('═══════════════════════════════════════════════');
   lineas.push('');
 
   // Resumen global
   const totalPags = registros.reduce((s,r) => s + r.pags, 0);
-  const anioActual = new Date().getFullYear();
-  const totalAnioActual = paginasRegistradasEnAnio(anioActual);
+  const anioActual = Number(today.slice(0,4));
+  const totalAnioActual = registros.filter(r => r.fecha.startsWith(String(anioActual) + '-')).reduce((sum,r) => sum + r.pags,0);
   const diasConLectura = new Set(registros.map(r => r.fecha)).size;
   const semanaKeys = Object.keys(semanas).sort();
   const promPorSemana = semanaKeys.length ? Math.round(totalPags / semanaKeys.length) : 0;
 
-  lineas.push('RESUMEN GLOBAL');
+  lineas.push('RESUMEN DEL PERÍODO');
   lineas.push('─────────────────────────────────────────────');
-  lineas.push('Total páginas registradas : ' + totalPags);
-  lineas.push('Páginas registradas ' + anioActual + ' : ' + totalAnioActual);
+  lineas.push('Páginas en el período      : ' + totalPags);
+  lineas.push('Páginas del período en ' + anioActual + ' : ' + totalAnioActual);
   lineas.push('Días con lectura          : ' + diasConLectura);
   lineas.push('Semanas con actividad     : ' + semanaKeys.length);
   lineas.push('Promedio páginas/semana   : ' + promPorSemana);
@@ -81,16 +86,41 @@ function generarExportLectura() {
   lineas.push('─────────────────────────────────────────────');
   lineas.push('fecha,libro,autor,pags_leidas,pag_actual,total_pags');
   registros.forEach(r => {
-    lineas.push([r.fecha, '"'+r.titulo+'"', '"'+(r.autor||'')+'"', r.pags, r.pagActual, r.totalPags||''].join(','));
+    const csv = value => '"' + String(value ?? '').replace(/"/g,'""') + '"';
+    lineas.push([r.fecha, csv(r.titulo), csv(r.autor), r.pags, r.pagActual, r.totalPags||''].join(','));
   });
 
   document.getElementById('exportar-lectura-output').value = lineas.join('\n');
 }
 
-function copiarExportLectura() {
-  const ta = document.getElementById('exportar-lectura-output');
-  ta.select();
-  document.execCommand('copy');
-  showToast('✓ Copiado al portapapeles');
+// Restar meses calendario en UTC y ajustar a fin de mes cuando corresponda.
+function readingExportStartDate(today, months) {
+  const [y,m,d] = String(today).split('-').map(Number);
+  const first = new Date(Date.UTC(y,m - 1 - months,1));
+  const yy = first.getUTCFullYear(), mm = first.getUTCMonth();
+  const lastDay = new Date(Date.UTC(yy, mm+1, 0)).getUTCDate();
+  return [yy,String(mm+1).padStart(2,'0'),String(Math.min(d,lastDay)).padStart(2,'0')].join('-');
 }
 
+async function copiarTextoLumen(text) {
+  try {
+    if(navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch(e) { /* Usar método alternativo. */ }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.cssText = 'position:fixed;top:0;left:-9999px;opacity:0';
+  document.body.appendChild(ta);
+  ta.focus(); ta.select();
+  try { return !!document.execCommand('copy'); }
+  finally { ta.remove(); }
+}
+
+async function copiarExportLectura() {
+  generarExportLectura();
+  const text = document.getElementById('exportar-lectura-output')?.value || '';
+  const ok = await copiarTextoLumen(text);
+  showToast(ok ? '✓ Historial copiado al portapapeles' : 'No se pudo copiar. Revisa los permisos del navegador.');
+}

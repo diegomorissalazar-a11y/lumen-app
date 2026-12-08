@@ -329,3 +329,38 @@ function inventoryReadAcquisitionChart(books){
   };
   yearSelector.onchange=update;update();
 }
+
+// LUMEN v228 — Exportación de texto del inventario físico, sin modificar registros.
+function textoInventarioCompleto() {
+  const items = loadInventory();
+  const linked = new Map((db.entries || []).filter(e => e.type === 'libro').map(e => [String(e.id),e]));
+  const physical = new Map();
+  (db.entries || []).filter(e => e.type === 'libro' && e.enInventario).forEach(e => physical.set(String(e.id),e));
+  const unlinked = [];
+  const seenUnlinked = new Set();
+  items.forEach(item => {
+    const linkedBook = linked.get(String(item.linkedEntryId || '')) || findBookLink(item);
+    if (linkedBook) { physical.set(String(linkedBook.id),linkedBook); return; }
+    const key = String(item.inventoryId || inventoryKey(item,true));
+    if (!seenUnlinked.has(key)) { seenUnlinked.add(key); unlinked.push(item); }
+  });
+  const books = [...physical.values()].sort((a,b)=>String(a.titulo||'').localeCompare(String(b.titulo||''),'es',{sensitivity:'base'}));
+  const columns = ['Título','Autor','Editorial','Páginas','Año edición','Año original','Estado lectura','Géneros','Etiquetas','ISBN','Adquisición','ID ficha'];
+  const clean = value => String(value ?? '').replace(/[\t\r\n]+/g,' ').replace(/\s+/g,' ').trim();
+  const asText = value => Array.isArray(value) ? value.map(clean).filter(Boolean).join('; ') : clean(value);
+  const readStatus = book => {
+    const s = inventoryContainerState(book);
+    if (s.isContainer) return s.complete ? 'Leído' : s.partial ? 'Parcial multiobra' : 'Pendiente';
+    const status = String(book.estado||'pendiente').toLowerCase();
+    return ({leido:'Leído',leyendo:'En curso',abandonado:'Abandonado',pendiente:'Pendiente'})[status] || clean(book.estado);
+  };
+  const rows = books.map(e => [e.titulo, inventoryAuthorLabel(e) || e.autor, e.editorial, e.paginas, e.anio_edicion || e.anioEdicion || e.anio_ed || '', typeof getBookOriginalPublicationYear==='function' ? getBookOriginalPublicationYear(e) : (e.publicacion_original||''), readStatus(e), asText(e.generos), asText(e.etiquetas || e.tags || e.labels), e.isbn, e.fecha_adquisicion, e.id]);
+  unlinked.forEach(e => rows.push([e.titulo,e.autor,e.editorial,'','','','Sin vincular','','','','',e.inventoryId||'']));
+  return [`INVENTARIO FÍSICO — LUMEN`, `Libros físicos: ${books.length+unlinked.length} (${books.length} fichas; ${unlinked.length} sin vincular)`, '', columns.join('\t'), ...rows.map(row=>row.map(clean).join('\t'))].join('\n');
+}
+
+async function copiarInventarioCompleto() {
+  const text = textoInventarioCompleto();
+  const ok = await copiarTextoLumen(text);
+  showToast(ok ? '✓ Inventario copiado al portapapeles' : 'No se pudo copiar. Revisa los permisos del navegador.');
+}

@@ -39,15 +39,10 @@
   <!-- LOGROS SEMANALES -->
   <div id="logros-card" style="margin:0 20px 12px;"></div>
 
-  <!-- EXPORTAR LECTURA — acceso rápido -->
+  <!-- EXPORTAR LECTURA — botón compacto -->
   <div id="exportar-lectura-card" style="margin:0 20px 10px;display:none;">
-    <button onclick="exportarLectura()" style="width:100%;display:flex;align-items:center;gap:10px;padding:10px 14px;border:1.5px solid var(--border);border-radius:6px;background:#fff;cursor:pointer;font-family:var(--font-sans);text-align:left;box-shadow:var(--shadow);">
-      <span style="font-size:20px;">📊</span>
-      <div>
-        <div style="font-size:12px;font-weight:700;color:var(--ink);letter-spacing:0.5px;">Exportar historial de lectura</div>
-        <div style="font-size:10px;color:var(--ink4);margin-top:1px;">Ritmo semanal · páginas por día · CSV para análisis</div>
-      </div>
-      <span style="margin-left:auto;font-size:12px;color:var(--ink4);">→</span>
+    <button type="button" class="btn btn-secondary btn-sm" onclick="exportarLectura()" title="Copiar historial de lectura" style="font-size:11px;letter-spacing:.2px;padding:7px 11px;">
+      <span aria-hidden="true">▤</span> Historial de lectura
     </button>
   </div>
 
