@@ -2,25 +2,28 @@
 //  EXPORTADOR DE LECTURA
 // ══════════════════════════════════════════════════════
 
+// v230: El selector no abre un modal ni procesa todo el historial en un solo evento.
+let readingExportGeneration = 0;
+let readingExportPrepared = null;
+let readingExportProfile = [];
+
 function exportarLectura() {
-  const modal = document.getElementById('modal-exportar-lectura');
-  if (modal) modal.style.display = 'flex';
-  generarExportLectura();
+  const card = document.getElementById('exportar-lectura-card');
+  if (!card) return;
+  const controls = document.getElementById('exportar-lectura-controles');
+  if (!controls) return;
+  controls.hidden = false;
+  controls.style.display = 'flex';
+  prepareReadingExport();
 }
 
 function generarExportLectura() {
-  // Fuente única compartida con Inicio, Mi Año y Estadísticas.
-  const months = Number(document.getElementById('exportar-lectura-periodo')?.value || 12);
-  const today = typeof todaySantiagoStr === 'function' ? todaySantiagoStr() : new Date().toISOString().slice(0,10);
-  const start = readingExportStartDate(today, months);
-  const registros = getReadingDailyRecords().filter(r => r.fecha >= start && r.fecha <= today);
-  const summary = document.getElementById('exportar-lectura-resumen');
-  if (summary) summary.textContent = `${months} meses · ${start} a ${today} · ${registros.length} registros · ${new Set(registros.map(r => r.libroId || r.titulo)).size} libros`;
-  if (!registros.length) {
-    document.getElementById('exportar-lectura-output').value = `HISTORIAL DE LECTURA — LUMEN\nPeríodo: ${start} a ${today}\nSin registros de lectura diaria en el período.`;
-    return;
-  }
+  // Compatibilidad con llamadas anteriores: preparar sin bloquear el navegador.
+  return prepareReadingExport();
+}
 
+function readingExportText(registros, months, start, today) {
+  if (!registros.length) return `HISTORIAL DE LECTURA — LUMEN\nPeríodo: ${start} a ${today}\nSin registros de lectura diaria en el período.`;
   // Ordenar por fecha
   registros.sort((a,b) => a.fecha.localeCompare(b.fecha));
 
@@ -90,7 +93,64 @@ function generarExportLectura() {
     lineas.push([r.fecha, csv(r.titulo), csv(r.autor), r.pags, r.pagActual, r.totalPags||''].join(','));
   });
 
-  document.getElementById('exportar-lectura-output').value = lineas.join('\n');
+  return lineas.join('\n');
+}
+
+async function readingExportDailyInRange(start, today, generation) {
+  const result = [];
+  const entries = (db.entries || []).filter(e => e.type === 'libro' && Array.isArray(e.readDates) && e.readDates.length);
+  for (let i = 0; i < entries.length; i++) {
+    if (generation !== readingExportGeneration) return null;
+    const libro = entries[i];
+    // Calcular las diferencias antes de filtrar fechas: preserva la página previa.
+    const norm = normalizeBookReadDates(libro.readDates).filter(r => r.pag !== null);
+    for (let k = 0; k < norm.length; k++) {
+      const pags = k === 0 ? Number(norm[k].pag || 0) : Math.max(0, Number(norm[k].pag || 0) - Number(norm[k-1].pag || 0));
+      if (pags <= 0 || norm[k].date < start || norm[k].date > today) continue;
+      result.push({fecha:norm[k].date,titulo:libro.titulo||'',autor:libro.autor||'',pags,pagActual:norm[k].pag,totalPags:libro.paginas||null,libroId:libro.id});
+    }
+    if (i % 8 === 7) await new Promise(resolve => setTimeout(resolve, 0));
+  }
+  return result;
+}
+
+async function prepareReadingExport() {
+  const generation = ++readingExportGeneration;
+  const button = document.getElementById('exportar-lectura-copy');
+  const status = document.getElementById('exportar-lectura-estado');
+  const months = Number(document.getElementById('exportar-lectura-periodo')?.value || 12);
+  const today = typeof todaySantiagoStr === 'function' ? todaySantiagoStr() : new Date().toISOString().slice(0,10);
+  const start = readingExportStartDate(today, months);
+  const begin = performance.now();
+  readingExportPrepared = null;
+  if (button) button.disabled = true;
+  if (status) status.textContent = 'Preparando…';
+  try {
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const registros = await readingExportDailyInRange(start, today, generation);
+    if (generation !== readingExportGeneration || !registros) return;
+    const extractMs = Math.round(performance.now() - begin);
+    const text = readingExportText(registros, months, start, today);
+    if (generation !== readingExportGeneration) return;
+    readingExportPrepared = {text,months,start,today};
+    readingExportProfile.push({months,records:registros.length,extractMs,totalMs:Math.round(performance.now()-begin)});
+    if (readingExportProfile.length > 20) readingExportProfile.shift();
+    window.__LUMEN_READING_EXPORT_PROFILES__ = readingExportProfile;
+    if (status) status.textContent = `${registros.length} registros · listo para copiar`;
+    if (button) button.disabled = false;
+  } catch(e) {
+    if (generation !== readingExportGeneration) return;
+    if (status) status.textContent = 'Error al preparar el historial';
+    console.error('[LUMEN v230] Error en exportación de lectura:',e);
+  }
+}
+
+async function copiarExportLectura() {
+  const data = readingExportPrepared;
+  if (!data) return;
+  // Copia solo después del gesto del usuario; el cálculo ya está preparado.
+  const ok = await copiarTextoLumen(data.text);
+  showToast(ok ? '✓ Historial copiado al portapapeles' : 'No se pudo copiar. Revisa los permisos del navegador.');
 }
 
 // Restar meses calendario en UTC y ajustar a fin de mes cuando corresponda.
@@ -118,9 +178,10 @@ async function copiarTextoLumen(text) {
   finally { ta.remove(); }
 }
 
-async function copiarExportLectura() {
-  generarExportLectura();
+
+// Conserva la exportación del informe de consistencia independiente del historial.
+async function copiarReporteConsistenciaLectura() {
   const text = document.getElementById('exportar-lectura-output')?.value || '';
   const ok = await copiarTextoLumen(text);
-  showToast(ok ? '✓ Historial copiado al portapapeles' : 'No se pudo copiar. Revisa los permisos del navegador.');
+  showToast(ok ? '✓ Informe copiado' : 'No se pudo copiar el informe');
 }

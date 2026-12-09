@@ -39,11 +39,18 @@
   <!-- LOGROS SEMANALES -->
   <div id="logros-card" style="margin:0 20px 12px;"></div>
 
-  <!-- EXPORTAR LECTURA — botón compacto -->
+  <!-- EXPORTAR LECTURA — selector compacto, sin modal -->
   <div id="exportar-lectura-card" style="margin:0 20px 10px;display:none;">
-    <button type="button" class="btn btn-secondary btn-sm" onclick="exportarLectura()" title="Copiar historial de lectura" style="font-size:11px;letter-spacing:.2px;padding:7px 11px;">
-      <span aria-hidden="true">▤</span> Historial de lectura
-    </button>
+    <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+      <button type="button" class="btn btn-secondary btn-sm" onclick="exportarLectura()" title="Elegir período para copiar historial" style="font-size:11px;padding:7px 11px;">▤ Historial</button>
+      <div id="exportar-lectura-controles" hidden style="display:none;align-items:center;gap:7px;flex-wrap:wrap;">
+        <select class="input" id="exportar-lectura-periodo" aria-label="Período del historial" onchange="prepareReadingExport()" style="width:auto;max-width:145px;min-height:32px;font-size:12px;">
+          <option value="6">6 meses</option><option value="12" selected>12 meses</option><option value="24">24 meses</option>
+        </select>
+        <button type="button" id="exportar-lectura-copy" class="btn btn-secondary btn-sm" onclick="copiarExportLectura()" disabled style="font-size:11px;padding:7px 11px;">Copiar</button>
+        <span id="exportar-lectura-estado" style="font-size:10px;color:var(--ink4);" role="status" aria-live="polite"></span>
+      </div>
+    </div>
   </div>
 
   <!-- LEYENDO AHORA -->

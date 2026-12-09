@@ -1,7 +1,7 @@
-// LUMEN v229 — bootstrap modular
+// LUMEN v230 — bootstrap modular
 'use strict';
 
-const LUMEN_ASSET_VERSION = '229';
+const LUMEN_ASSET_VERSION = '230';
 const lumenVersionedPath = path => path + (path.includes('?') ? '&' : '?') + 'v=' + LUMEN_ASSET_VERSION;
 
 const LUMEN_HTML_MANIFEST = {
@@ -89,22 +89,39 @@ function loadScript(path) {
 
 async function bootLumen() {
   const bootStarted = performance.now();
-  window.__LUMEN_DIAGNOSTICS__ = {version:'229', bootStarted, resources:[], failures:[], bootDurationMs:null};
+  const phase = (name, ms, count) => window.__LUMEN_DIAGNOSTICS__.bootPhases.push({phase:name,ms:Math.round(ms),count});
+  window.__LUMEN_DIAGNOSTICS__ = {version:'230',bootStarted,resources:[],failures:[],bootPhases:[],bootDurationMs:null};
   const status = document.getElementById('boot-status');
   try {
-    for (const path of LUMEN_HTML_MANIFEST.auth) await loadFragment(path, 'lumen-auth-root');
-    for (const path of LUMEN_HTML_MANIFEST.app) await loadFragment(path, 'app');
-    for (const path of LUMEN_HTML_MANIFEST.modal) await loadFragment(path, 'lumen-modal-root');
+    const htmlStarted = performance.now();
+    const groups = [['auth','lumen-auth-root'],['app','app'],['modal','lumen-modal-root']];
+    const ordered = groups.flatMap(([group,id]) => LUMEN_HTML_MANIFEST[group].map(path=>({path,id})));
+    // Descargar vistas en paralelo; insertarlas estrictamente en el orden del manifiesto.
+    const html = await Promise.all(ordered.map(async item => {
+      const res = await fetch(lumenVersionedPath(item.path), {cache:'default'});
+      if (!res.ok) throw new Error(`No se pudo cargar ${item.path} (${res.status})`);
+      return res.text();
+    }));
+    phase('descarga_html',performance.now()-htmlStarted,ordered.length);
+    const insertStarted=performance.now();
+    ordered.forEach((item,i)=>document.getElementById(item.id).insertAdjacentHTML('beforeend',html[i]));
+    phase('montaje_html',performance.now()-insertStarted,ordered.length);
+    const jsStarted=performance.now();
     for (const path of LUMEN_JS_MANIFEST) await loadScript(path);
-    await loadScript("js/diagnostics.js");
+    phase('modulos_js',performance.now()-jsStarted,LUMEN_JS_MANIFEST.length);
+    const diagnosticsStarted=performance.now();
+    await loadScript('js/diagnostics.js');
+    phase('diagnostico',performance.now()-diagnosticsStarted,1);
+    const finishStarted=performance.now();
     document.documentElement.classList.add('lumen-ready');
     if (status) status.remove();
     window.__LUMEN_MODULAR_BOOT_OK__ = true;
+    phase('habilitar_interfaz',performance.now()-finishStarted,1);
     window.__LUMEN_DIAGNOSTICS__.bootDurationMs = Math.round(performance.now() - bootStarted);
     window.dispatchEvent(new Event('lumen:boot-complete'));
   } catch (err) {
-    console.error('[LUMEN v229] Error de arranque modular:', err);
-    if (status) status.innerHTML = `<strong>No se pudo iniciar LUMEN.</strong><br>${String(err.message||err)}`;
+    console.error('[LUMEN v230] Error de arranque modular:',err);
+    if (status) status.textContent='No se pudo iniciar LUMEN: '+String(err.message||err);
     window.__LUMEN_MODULAR_BOOT_ERROR__ = String(err.message||err);
     window.__LUMEN_DIAGNOSTICS__.failures.push(String(err.message||err));
   }
