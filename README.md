@@ -1,4 +1,2 @@
-LUMEN v232. Subir esta carpeta a GitHub Pages. Audits no es necesario.
-
-## v232 — Itinerarios planificados
-Nueva pantalla desde Mi Año/Inicio, independientes del mapa Rutas. Itinerarios con prioridades, año, trimestre, mes, indicadores, metas existentes, libros por ID canónico, respaldo integral y sincronización modular.
+LUMEN v233 — Itinerarios simplificados. Publicar el contenido de esta carpeta en GitHub Pages.
+Formulario: nombre y fecha de creación automática. Libros: subir, bajar y quitar. Se mantiene búsqueda, catálogo, progreso, respaldo y sincronización, con compatibilidad de datos v232.

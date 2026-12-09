@@ -2,14 +2,14 @@
 <div id="screen-itinerarios" class="screen">
   <div class="topbar">
     <div><div class="topbar-logo">LUMEN</div><div class="topbar-sub">Itinerarios de lectura</div></div>
-    <button class="btn btn-secondary btn-sm" type="button" onclick="gotoScreen('year')" style="width:auto;">← Mi Año</button>
+    <button class="btn btn-secondary btn-sm itinerarios-back" type="button" onclick="gotoScreen('year')" style="width:auto;">← Mi Año</button>
   </div>
   <div class="itinerarios-page">
-    <p class="itinerarios-explain">Planifica qué leer y cuándo. Estos itinerarios no modifican el mapa de conexiones de Rutas de lectura.</p>
+    <p class="itinerarios-explain">Organiza libros en listas de lectura. Su avance se refleja en los indicadores del año y no modifica el mapa de conexiones de Rutas de lectura.</p>
     <div class="itinerarios-toolbar">
       <button class="btn btn-primary btn-sm" type="button" onclick="itinerarioEditorNuevo()">+ Nuevo itinerario</button>
       <button class="btn btn-secondary btn-sm" type="button" onclick="itinerarioPlantillas()">Crear seis rutas sugeridas</button>
-      <label class="itinerarios-archive-switch">Año del plan <input class="input" style="width:88px;min-height:32px;font-size:12px;" id="itinerarios-vista-year" type="number" min="1900" max="2200" onchange="itinerarioCambiarAnio(this.value)"></label>
+      <label class="itinerarios-archive-switch">Año del avance <input class="input" style="width:88px;min-height:32px;font-size:12px;" id="itinerarios-vista-year" type="number" min="1900" max="2200" onchange="itinerarioCambiarAnio(this.value)"></label>
       <label class="itinerarios-archive-switch"><input type="checkbox" id="itinerarios-archivo" onchange="renderItinerarios()"> Ver archivados</label>
     </div>
     <div id="itinerarios-form" hidden></div>
