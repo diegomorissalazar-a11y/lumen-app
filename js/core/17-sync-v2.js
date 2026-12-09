@@ -4,6 +4,7 @@
 //  límite de 1 MiB dividiendo entradas y módulos en varios docs.
 // ═══════════════════════════════════════════════════════════════
 const LUMEN_SYNC_SCHEMA = 'lumen_cloud_v2';
+const LUMEN_ITINERARIOS_KEY = 'lumen_itinerarios_v1';
 const LUMEN_SYNC_MANIFEST_DOC = 'library_v2_manifest';
 const LUMEN_SYNC_MODULES_DOC = 'library_v2_modules';
 const LUMEN_SYNC_CHUNK_PREFIX = 'library_v2_entries_';
@@ -44,6 +45,7 @@ function buildCloudDataV162() {
   const modules = cleanForFirestoreV162({
     mapas: loadMapas(),
     desafios: loadDesafios(),
+    itinerarios: typeof loadItinerarios==='function' ? loadItinerarios() : JSON.parse(localStorage.getItem(LUMEN_ITINERARIOS_KEY)||'[]'),
     rutaCustom: loadRutaCustomNodes(),
     rutaProgramas: loadProgramas(),
     inventory: loadInventory(),
@@ -161,6 +163,11 @@ function applyRemoteModulesV162(remote) {
   if (remote.rutaCustom) safeLocalSetItem(RUTA_CUSTOM_KEY, JSON.stringify(remote.rutaCustom));
   if (remote.rutaProgramas) safeLocalSetItem(PROGRAMA_KEY, JSON.stringify(remote.rutaProgramas));
   if (remote.desafios) safeLocalSetItem(DESAFIO_KEY, JSON.stringify(remote.desafios));
+  if (Array.isArray(remote.itinerarios)) {
+    const local = typeof loadItinerarios === 'function' ? loadItinerarios() : JSON.parse(localStorage.getItem(LUMEN_ITINERARIOS_KEY) || '[]');
+    const merged = typeof mergeItinerarios === 'function' ? mergeItinerarios(local,remote.itinerarios) : mergeArrayById(local,remote.itinerarios);
+    safeLocalSetItem(LUMEN_ITINERARIOS_KEY, JSON.stringify(merged));
+  }
   if (Array.isArray(remote.idiomasAprobados)) safeLocalSetItem(IDIOMAS_APROBADOS_KEY, JSON.stringify(remote.idiomasAprobados));
   if (Array.isArray(remote.historicalLines)) saveHistoricalLinesCatalog([...historicalLinesCatalog(),...remote.historicalLines]);
   if (remote.canonicalEntities) saveCanonicalEntities(remote.canonicalEntities);

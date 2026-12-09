@@ -1,5 +1,5 @@
 {
-  "version": "230",
+  "version": "232",
   "html": {
     "auth": [
       "views/shell/auth.html"
@@ -8,6 +8,7 @@
       "views/screens/home.html",
       "views/screens/library.html",
       "views/screens/year.html",
+      "views/screens/itineraries.html",
       "views/screens/stats.html",
       "views/screens/habits.html",
       "views/screens/maps.html",
@@ -42,7 +43,8 @@
     "css/07-inventory.css",
     "css/08-history-maps.css",
     "css/09-recommendations.css",
-    "css/10-literary-metadata.css"
+    "css/10-literary-metadata.css",
+    "css/12-itineraries.css"
   ],
   "js": [
     "js/core/01-firebase-data.js",
@@ -70,6 +72,7 @@
     "js/recommendations.js",
     "js/core/17-sync-v2.js",
     "js/data/assets.js",
-    "js/core/18-local-persistence-actions.js"
+    "js/core/18-local-persistence-actions.js",
+    "js/features/17-itineraries.js"
   ]
 }
