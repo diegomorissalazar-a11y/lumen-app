@@ -201,6 +201,12 @@
 .desafio-edit  { font-size:10px; letter-spacing:1px; text-transform:uppercase; font-weight:700; color:rgba(245,240,232,0.4); background:none; border:none; cursor:pointer; font-family:var(--font-sans); padding:0; }
 .desafio-edit:hover { color:var(--gold); }
 .desafio-completado { color: var(--gold) !important; }
+.desafio-vistas { display:flex;gap:7px;flex-wrap:wrap;margin:6px 0 13px; }
+.desafio-vista-btn { font:700 10px var(--font-sans);letter-spacing:.5px;color:var(--cream);border:1px solid rgba(245,240,232,.45);background:transparent;border-radius:5px;padding:7px 10px;cursor:pointer; }
+.desafio-vista-btn.active { color:var(--ink);background:var(--gold);border-color:var(--gold); }
+.desafio-vista-btn:focus-visible { outline:2px solid #fff;outline-offset:2px; }
+.desafio-sin-meta {color:var(--cream);font-size:12px;line-height:1.5;margin:4px 0 0;}
+
 
 
 .scatter-expanded{position:fixed;inset:0;z-index:900;background:var(--cream);flex-direction:column;overflow:hidden}

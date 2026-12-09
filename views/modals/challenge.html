@@ -16,7 +16,12 @@
         <label>¿Cuántos libros quieres leer?</label>
         <input class="input" type="number" id="desafio-meta" min="1" max="500" placeholder="Ej: 24">
       </div>
-      <button class="btn btn-primary" onclick="saveDesafio()">Fijar desafío</button>
+      <div class="field">
+        <label for="desafio-meta-paginas">Meta anual de páginas (opcional)</label>
+        <input class="input" type="number" id="desafio-meta-paginas" min="1" step="1" placeholder="Ej: 10950">
+        <div style="font-size:11px;color:var(--ink4);margin-top:5px;">Independiente de la meta semanal configurada en Inicio.</div>
+      </div>
+      <button class="btn btn-primary" onclick="saveDesafio()">Guardar desafío</button>
     </div>
   </div>
 </div>

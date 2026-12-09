@@ -304,7 +304,7 @@ async function manualLoadFromCloudLegacyV1() {
         const localDes = loadDesafios();
         const mergedDes = { ...localDes };
         Object.entries(remote.desafios).forEach(([yr, val]) => {
-          if (!mergedDes[yr] || (val.createdAt||0) > (mergedDes[yr].createdAt||0)) {
+          if (!mergedDes[yr] || (val.updatedAt||val.createdAt||0) > (mergedDes[yr].updatedAt||mergedDes[yr].createdAt||0)) {
             mergedDes[yr] = val;
           }
         });

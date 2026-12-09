@@ -5,6 +5,7 @@
 //  DESAFÍO LECTOR
 // ═══════════════════════════════════
 const DESAFIO_KEY = 'lumen_desafios_v1';
+const DESAFIO_VISTA_KEY = 'lumen_desafio_vista_v229';
 
 function loadDesafios() {
   try { const r=localStorage.getItem(DESAFIO_KEY); return r?JSON.parse(r):{}; }
@@ -29,17 +30,14 @@ function mejorAnioLibros() {
   return { year:bestYr, count:best };
 }
 
-function openDesafioModal() {
+function openDesafioModal(explicitYear) {
   const yr = new Date().getFullYear();
   const mes = new Date().getMonth(); // 0-11
   const desafios = loadDesafios();
 
-  // Determinar año del desafío
-  let targetYr = yr;
-  // Si ya hay desafío activo este año y estamos antes de diciembre, proponer año siguiente
-  if (desafios[yr] && mes < 11) {
-    targetYr = yr + 1;
-  }
+  // Al editar, conservar el año mostrado. Al crear, mantener propuesta previa.
+  let targetYr = Number(explicitYear) || yr;
+  if (!explicitYear && desafios[yr] && mes < 11) targetYr = yr + 1;
 
   document.getElementById('desafio-modal-title').textContent = `Desafío ${targetYr}`;
   document.getElementById('desafio-year-display').textContent = targetYr;
@@ -56,8 +54,10 @@ function openDesafioModal() {
       Ya tienes un desafío activo: <b>${existente.meta} libros</b>. Puedes modificarlo abajo.
     </div>`;
     document.getElementById('desafio-meta').value = existente.meta;
+    document.getElementById('desafio-meta-paginas').value = existente.metaPaginas || '';
   } else {
     document.getElementById('desafio-meta').value = '';
+    document.getElementById('desafio-meta-paginas').value = '';
   }
 
   if (prevCount > 0 || bestCount > 0) {
@@ -86,9 +86,13 @@ function openDesafioModal() {
 function saveDesafio() {
   const meta = parseInt(document.getElementById('desafio-meta').value);
   const targetYr = parseInt(document.getElementById('desafio-meta').dataset.year) || new Date().getFullYear();
-  if (!meta || meta < 1) { showToast('Ingresa una meta válida'); return; }
+  const paginasInput = document.getElementById('desafio-meta-paginas').value.trim();
+  const metaPaginas = paginasInput === '' ? null : Number(paginasInput);
+  if (!Number.isInteger(meta) || meta < 1 || meta > 500) { showToast('Ingresa una meta válida de libros'); return; }
+  if (paginasInput !== '' && (!Number.isSafeInteger(metaPaginas) || metaPaginas < 1)) { showToast('Ingresa una meta anual válida de páginas'); return; }
   const desafios = loadDesafios();
-  desafios[targetYr] = { meta, createdAt: Date.now() };
+  const previo = desafios[targetYr] || {};
+  desafios[targetYr] = { ...previo, meta, metaPaginas, createdAt: previo.createdAt || Date.now(), updatedAt: Date.now() };
   saveDesafios(desafios);
   closeModal('modal-desafio');
   showToast(`✓ Desafío ${targetYr}: ${meta} libros`);
@@ -552,6 +556,12 @@ function renderLogros() {
 }
 
 
+function cambiarVistaDesafio(vista) {
+  if (vista !== 'libros' && vista !== 'paginas') return;
+  try { localStorage.setItem(DESAFIO_VISTA_KEY, vista); } catch (_e) {}
+  renderDesafioCard();
+}
+
 function renderDesafioCard() {
   const el = document.getElementById('desafio-card'); if(!el) return;
   const yr = new Date().getFullYear();
@@ -571,40 +581,51 @@ function renderDesafioCard() {
     return;
   }
 
-  const leidos  = librosLeidosEnAnio(desafioYr === yr ? yr : yr); // si es año futuro mostramos 0
-  const leidosReal = desafioYr === yr ? leidos : 0;
-  const meta    = desafio.meta;
-  const pct     = Math.min(100, Math.round((leidosReal / meta) * 100));
-  const faltan  = Math.max(0, meta - leidosReal);
-  const completado = leidosReal >= meta;
   const esFuturo = desafioYr > yr;
-
+  const leidosReal = esFuturo ? 0 : librosLeidosEnAnio(desafioYr);
+  const metaLibros = Number(desafio.meta) || 0;
+  const metaPaginas = Number(desafio.metaPaginas) > 0 ? Number(desafio.metaPaginas) : null;
+  let vista = 'libros';
+  try { vista = localStorage.getItem(DESAFIO_VISTA_KEY) === 'paginas' ? 'paginas' : 'libros'; } catch (_e) {}
+  // Misma fuente que Inicio/Hábitos: páginas realmente registradas, no la suma de extensiones.
+  const paginasLeidas = !esFuturo && vista === 'paginas' ? paginasRegistradasEnAnio(desafioYr) : 0;
+  const metaActiva = vista === 'paginas' ? metaPaginas : metaLibros;
+  const avance = vista === 'paginas' ? paginasLeidas : leidosReal;
+  const tieneMeta = Number.isFinite(metaActiva) && metaActiva > 0;
+  const pctReal = tieneMeta ? Math.round(avance / metaActiva * 100) : 0;
+  const pctVisual = Math.max(0, Math.min(100, pctReal));
+  const faltan = tieneMeta ? Math.max(0, metaActiva - avance) : 0;
+  const completado = tieneMeta && avance >= metaActiva;
+  const unidad = vista === 'paginas' ? 'páginas' : 'libros';
+  const numero = n => Number(n).toLocaleString('es-CL');
   el.style.display = 'block';
   el.innerHTML = `
     <div class="desafio-card">
       <div class="desafio-header">
         <div>
           <div class="desafio-title">🎯 Desafío lector ${desafioYr}</div>
-          ${esFuturo ? `<div style="font-size:10px;color:rgba(245,240,232,0.4);margin-top:2px;">Empieza en ${desafioYr}</div>` : ''}
+          ${esFuturo ? `<div style="font-size:10px;color:rgba(245,240,232,0.6);margin-top:2px;">Empieza en ${desafioYr}</div>` : ''}
         </div>
-        <button class="desafio-edit" onclick="openDesafioModal()">✎ Editar</button>
+        <button class="desafio-edit" type="button" onclick="openDesafioModal(${desafioYr})">✎ Editar</button>
       </div>
-      ${!esFuturo ? `
-      <div class="desafio-nums">
-        <span class="desafio-leidos ${completado?'desafio-completado':''}">${leidosReal}</span>
-        <span class="desafio-meta-txt">de ${meta} libros</span>
-        ${completado ? '<span style="font-size:18px;margin-left:4px;">🏆</span>' : ''}
+      <div class="desafio-vistas" role="group" aria-label="Visualizar avance del desafío lector">
+        <button type="button" class="desafio-vista-btn ${vista === 'libros' ? 'active' : ''}" aria-pressed="${vista === 'libros'}" onclick="cambiarVistaDesafio('libros')">Mostrar libros</button>
+        <button type="button" class="desafio-vista-btn ${vista === 'paginas' ? 'active' : ''}" aria-pressed="${vista === 'paginas'}" onclick="cambiarVistaDesafio('paginas')">Mostrar páginas</button>
       </div>
-      <div class="desafio-bar-wrap">
-        <div class="desafio-bar-fill" style="width:${pct}%;${completado?'background:var(--gold);':''}"></div>
-      </div>
-      <div class="desafio-footer">
-        <span class="desafio-pct ${completado?'desafio-completado':''}">${pct}%</span>
-        <span class="desafio-faltan">
-          ${completado ? '¡Desafío completado! 🎉' : `Faltan ${faltan} libro${faltan!==1?'s':''}`}
-        </span>
-      </div>` : `
-      <div style="font-size:13px;color:rgba(245,240,232,0.6);margin-top:4px;">Meta: <b style="color:var(--gold);">${meta} libros</b> para ${desafioYr}</div>
+      ${tieneMeta ? `
+        <div class="desafio-nums">
+          <span class="desafio-leidos ${completado?'desafio-completado':''}">${numero(avance)}</span>
+          <span class="desafio-meta-txt">de ${numero(metaActiva)} ${unidad}</span>
+          ${completado ? '<span style="font-size:18px;margin-left:4px;">🏆</span>' : ''}
+        </div>
+        <div class="desafio-bar-wrap" role="progressbar" aria-label="Avance del desafío en ${unidad}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pctVisual}">
+          <div class="desafio-bar-fill" style="width:${pctVisual}%;${completado?'background:var(--gold);':''}"></div>
+        </div>
+        <div class="desafio-footer">
+          <span class="desafio-pct ${completado?'desafio-completado':''}">${pctReal}%</span>
+          <span class="desafio-faltan">${esFuturo ? 'Meta para el año siguiente' : (completado ? '¡Desafío completado! 🎉' : `Faltan ${numero(faltan)} ${unidad}`)}</span>
+        </div>` : `
+        <p class="desafio-sin-meta">Aún no has definido una meta anual de ${unidad}. Usa «Editar» para configurarla.</p>
       `}
     </div>`;
 }
