@@ -17,3 +17,17 @@
     <div id="itinerarios-list"></div>
   </div>
 </div>
+<dialog id="itinerario-pages-dialog" class="itinerario-page-dialog" aria-labelledby="itinerario-pages-heading">
+  <form method="dialog" onsubmit="event.preventDefault();itinerarioGuardarPaginas();">
+    <h3 id="itinerario-pages-heading">Completar páginas</h3>
+    <p id="itinerario-pages-book"></p>
+    <input id="itinerario-pages-id" type="hidden">
+    <label>Número de páginas de esta edición
+      <input id="itinerario-pages-value" class="input" type="number" min="1" max="100000" step="1" required>
+    </label>
+    <div class="itinerario-actions" style="margin-top:14px">
+      <button class="btn btn-primary btn-sm" type="submit">Guardar páginas</button>
+      <button class="btn btn-secondary btn-sm" type="button" onclick="itinerarioCerrarPaginas()">Cancelar</button>
+    </div>
+  </form>
+</dialog>

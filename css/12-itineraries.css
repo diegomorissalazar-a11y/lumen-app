@@ -4,3 +4,21 @@
 #screen-itinerarios .topbar .itinerarios-back{color:#f5f0e8;border:1.5px solid #d4c8b4;background:transparent;opacity:1;white-space:nowrap}
 #screen-itinerarios .topbar .itinerarios-back:active,#screen-itinerarios .topbar .itinerarios-back:focus-visible{background:#4a4035;color:#fff;outline:2px solid #c8952a;outline-offset:2px}
 #screen-itinerarios .itinerario-created{margin:-3px 0 14px}
+/* v234: tarjetas de capacidad, disponibilidad y continuidad. */
+.itinerario-top-kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+.itinerario-top-kpis .itinerario-stat-card{background:#eee7da;display:flex;flex-direction:column;gap:4px;min-width:0;margin:0}
+.itinerario-top-kpis strong{font-size:28px;font-family:var(--font-serif);color:var(--ink)}
+.itinerario-top-kpis span,.itinerario-top-kpis small{font-size:12px;color:var(--ink3)}
+.itinerario-series{font-size:12px;background:var(--cream2);padding:10px;margin-top:10px;border-radius:7px;line-height:1.8}
+.itinerario-series a{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.itinerario-assign-year{margin-top:10px;font-size:12px;color:var(--ink3)}
+.itinerario-assign-year label{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.itinerario-assign-year input{width:145px;max-width:100%;min-height:34px}
+.itinerario-availability-label{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0;font-size:11px;color:var(--ink3)}
+.itinerario-availability-label select{width:auto;max-width:100%;min-height:30px}
+.itinerario-page-dialog{position:fixed;max-width:min(440px,calc(100vw - 32px));width:100%;box-sizing:border-box;border:1px solid var(--border);border-radius:12px;padding:22px;background:#fff;color:var(--ink)}
+.itinerario-page-dialog::backdrop{background:rgba(18,14,10,.68)}
+.itinerario-page-dialog h3{font-family:var(--font-serif);font-size:22px;margin:0 0 8px}
+.itinerario-page-dialog p{font-size:13px;color:var(--ink3)}
+.itinerario-page-dialog label{display:flex;flex-direction:column;gap:6px;font-size:12px}
+.itinerario-page-dialog input{min-height:39px}
