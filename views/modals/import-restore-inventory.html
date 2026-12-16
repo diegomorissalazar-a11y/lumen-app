@@ -114,9 +114,17 @@
       <button class="btn-icon" onclick="closeModal('modal-inventory-contents')"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
     </div>
     <div class="modal-body">
-      <p style="font-size:12px;color:var(--ink3);line-height:1.55;margin-bottom:10px;">Vincula las obras reales que contiene este ejemplar físico. El ejemplar puede quedar completo en Inventario sin crear un libro leído adicional en las estadísticas generales.</p>
-      <input id="inventory-contents-search" class="input" type="text" placeholder="Buscar obra..." oninput="renderInventoryContentsPicker()">
+      <p style="font-size:12px;color:var(--ink3);line-height:1.55;margin-bottom:10px;">Vincula las obras que contiene este libro, sea físico o digital. Cada obra conserva su estado de lectura y no crea inventario físico adicional.</p>
+      <input id="inventory-contents-search" class="input" type="text" placeholder="Buscar obra..." oninput="inventoryRememberContentsSelection();renderInventoryContentsPicker()">
       <div id="inventory-contents-list" class="inventory-work-list" style="margin-top:10px;"></div>
+      <div style="border-top:1px solid var(--border);margin-top:14px;padding-top:12px;">
+        <div style="font-weight:700;font-size:12px;margin-bottom:7px;">Agregar una obra que aún no tiene ficha</div>
+        <div class="field"><label>Título de la obra</label><input id="inventory-new-work-title" class="input" type="text" placeholder="Ej.: nombre del cuento o novela"></div>
+        <div class="field"><label>Estado de lectura</label><select id="inventory-new-work-state" class="input"><option value="pendiente">Pendiente</option><option value="leido">Leída (fecha sin especificar)</option><option value="leyendo">En curso</option><option value="abandonado">Abandonada</option></select></div>
+        <div class="field"><label>Fecha de término (opcional, solo si está leída)</label><input id="inventory-new-work-finish" class="input" type="date"></div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="createInventoryContainedWork()">+ Añadir obra</button>
+        <div style="font-size:10px;color:var(--ink4);margin-top:6px;">Se crea una ficha bibliográfica básica con el autor del libro principal. Después puedes editarla desde Biblioteca. No se asigna fecha de lectura ni ejemplar físico automáticamente.</div>
+      </div>
       <div style="display:flex;gap:8px;margin-top:12px;">
         <button class="btn btn-primary" onclick="saveInventoryContents()" style="flex:1;">✓ Guardar obras</button>
         <button class="btn btn-secondary" onclick="closeModal('modal-inventory-contents')" style="flex:1;">Cancelar</button>

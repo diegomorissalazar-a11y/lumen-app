@@ -8,7 +8,7 @@ let yearChartMode = { libros: 'pags', peliculas: 'cantidad', series: 'cantidad' 
 function renderYear() {
   document.getElementById('year-display').textContent = currentYear;
   const yr = db.entries.filter(e => parseInt(e.anio) === currentYear);
-  const libros = yr.filter(e => e.type === 'libro' && e.estado === 'leido');
+  const libros = yr.filter(e => typeof lumenCountableReadBook==='function'?lumenCountableReadBook(e):(e.type==='libro'&&e.estado==='leido'));
   const peliculas = yr.filter(e => e.type === 'pelicula');
   const series = yr.filter(e => e.type === 'serie' && e.estado === 'vista');
   const pagsRegistradas = paginasRegistradasEnAnio(currentYear);
@@ -17,7 +17,7 @@ function renderYear() {
   const minSeries = series.reduce((a,b)=>a+(b.duracion||0),0);
 
   const prev = db.entries.filter(e => parseInt(e.anio) === currentYear-1);
-  const prevLibros = prev.filter(e => e.type==='libro'&&e.estado==='leido');
+  const prevLibros = prev.filter(e => (typeof lumenCountableReadBook==='function'?lumenCountableReadBook(e):(e.type==='libro'&&e.estado==='leido')));
   const prevRegistradas = paginasRegistradasEnAnio(currentYear-1);
   const prevTerminados = prevLibros.reduce((a,b)=>a+(b.paginas||0),0);
   const vs = (actual, anterior) => anterior > 0 ? `${actual>=anterior?'▲':'▼'} ${actual>=anterior?'+':''}${(((actual/anterior)-1)*100).toFixed(0)}% vs ${currentYear-1}` : '';
@@ -454,7 +454,7 @@ function setLbChartMode(mode, btn) {
   lbChartMode = mode;
   document.querySelectorAll('#lb-chart-mode-pills .chart-mode-pill').forEach(b=>b.classList.toggle('active',b===btn));
   const yr = statsState.libros.year;
-  const libros = getFiltered('libro','libros').filter(e=>e.estado==='leido');
+  const libros = getFiltered('libro','libros').filter(e=>(typeof lumenCountableReadBook==='function'?lumenCountableReadBook(e):e.estado==='leido'));
   renderLibrosChart(libros);
 }
 
@@ -463,7 +463,7 @@ function renderStatsLibros() {
   const yLabel = yr==='todos' ? 'Todos los años' : String(yr);
   document.getElementById('lb-year-label').textContent = yLabel;
 
-  const allLibros = db.entries.filter(e=>e.type==='libro'&&e.estado==='leido');
+  const allLibros = db.entries.filter(e=>(typeof lumenCountableReadBook==='function'?lumenCountableReadBook(e):(e.type==='libro'&&e.estado==='leido')));
   const libros = yr==='todos' ? allLibros : allLibros.filter(e=>e.anio===parseInt(yr)||e.anio===yr);
 
   // KPIs: se distinguen páginas de libros terminados y lectura registrada
@@ -551,7 +551,7 @@ function getBookStatsSortValue(e, field) {
 
 function renderLibrosTabla() {
   const s = statsState.libros;
-  let items = getFilteredWithActive('libro','libros').filter(e=>e.estado==='leido');
+  let items = getFilteredWithActive('libro','libros').filter(e=>(typeof lumenCountableReadBook==='function'?lumenCountableReadBook(e):e.estado==='leido'));
   items = items.sort((a,b)=>String(getBookStatsSortValue(a,s.sortField)).localeCompare(String(getBookStatsSortValue(b,s.sortField)),undefined,{numeric:true})*s.sortDir);
   const total = items.length;
   const page = items.slice(s.page*PAGE_SIZE, (s.page+1)*PAGE_SIZE);
@@ -1122,7 +1122,7 @@ function renderDiscosTabla() {
 
 function renderStatsGlobal() {
   const allYears = [...new Set(db.entries.filter(e=>e.anio).map(e=>e.anio))].sort((a,b)=>a-b);
-  const libros = db.entries.filter(e=>e.type==='libro'&&e.estado==='leido');
+  const libros = db.entries.filter(e=>(typeof lumenCountableReadBook==='function'?lumenCountableReadBook(e):(e.type==='libro'&&e.estado==='leido')));
   const pels   = db.entries.filter(e=>e.type==='pelicula');
   const series = db.entries.filter(e=>e.type==='serie' && e.estado!=='viendo' && e.estado!=='pendiente');
   const discos = db.entries.filter(e=>e.type==='disco');
@@ -1181,7 +1181,7 @@ let _expandedScatterDragged=false;
 const EXPANDED_SCATTER_COLORS=['#8b2020','#2d5a3d','#1a3a5c','#c8952a','#7b5397','#b8643d','#288d94','#776246','#ad6b8d','#557c45','#666b8f','#8b6d4d'];
 function expandedScatterSource(){
   const source=_inventoryScatterMode ? inventoryBooksUnified().books : (db.entries||[]);
-  return source.filter(e=>e.type==='libro'&&(!_inventoryScatterMode ? e.estado==='leido' : (_inventoryScatterStatus==='all'||(_inventoryScatterStatus==='read'?inventoryIsRead(e):!inventoryIsRead(e))))&&Number(e.paginas)>0&&Number(getBookOriginalPublicationYear(e)))
+  return source.filter(e=>e.type==='libro'&&(!_inventoryScatterMode ? (typeof lumenCountableReadBook==='function'?lumenCountableReadBook(e):e.estado==='leido') : (_inventoryScatterStatus==='all'||(_inventoryScatterStatus==='read'?inventoryIsRead(e):!inventoryIsRead(e))))&&Number(e.paginas)>0&&Number(getBookOriginalPublicationYear(e)))
     .map(e=>({...e,scatterYear:Number(getBookOriginalPublicationYear(e))}));
 }
 function openScatterExpanded(){

@@ -20,11 +20,11 @@ function saveDesafios(d) {
 }
 
 function librosLeidosEnAnio(yr) {
-  return db.entries.filter(e => e.type==='libro' && e.estado==='leido' && parseInt(e.anio)===yr).length;
+  return db.entries.filter(e => (typeof lumenCountableReadBook==='function'?lumenCountableReadBook(e):(e.type==='libro' && e.estado==='leido')) && parseInt(e.anio)===yr).length;
 }
 
 function mejorAnioLibros() {
-  const years = [...new Set(db.entries.filter(e=>e.type==='libro'&&e.estado==='leido'&&e.anio).map(e=>parseInt(e.anio)))];
+  const years = [...new Set(db.entries.filter(e=>(typeof lumenCountableReadBook==='function'?lumenCountableReadBook(e):((typeof lumenCountableReadBook==='function'?lumenCountableReadBook(e):(e.type==='libro'&&e.estado==='leido'))))&&e.anio).map(e=>parseInt(e.anio)))];
   let best=0, bestYr=null;
   years.forEach(y => { const n=librosLeidosEnAnio(y); if(n>best){best=n;bestYr=y;} });
   return { year:bestYr, count:best };
@@ -635,7 +635,7 @@ function renderHome() {
   document.getElementById('hero-year-label').textContent = yr;
   const thisYear = db.entries.filter(e => parseInt(e.anio) === yr);
   // Solo libros terminados para el contador — los en curso están en el carrusel
-  const libros = thisYear.filter(e => e.type === 'libro' && e.estado === 'leido');
+  const libros = thisYear.filter(e => (typeof lumenCountableReadBook==='function'?lumenCountableReadBook(e):(e.type==='libro' && e.estado==='leido')));
   // pagsHastaDia incluye libros en curso — mismo criterio que el ritmo card
   const pags = pagsHastaDia(yr);
   const pagsTerminados = libros.reduce((a,b) => a+(b.paginas||0), 0);
@@ -833,7 +833,7 @@ function renderHome() {
   const recentPels = sortRecent(db.entries.filter(e=>e.type==='pelicula')).slice(0,3);
   document.getElementById('recent-peliculas').innerHTML = recentPels.length ? recentPels.map(e=>entryCardHTML(e)).join('') : empty;
 
-  const recentLibros = sortRecent(db.entries.filter(e=>e.type==='libro'&&e.estado==='leido')).slice(0,3);
+  const recentLibros = sortRecent(db.entries.filter(e=>(typeof lumenCountableReadBook==='function'?lumenCountableReadBook(e):(e.type==='libro'&&e.estado==='leido')))).slice(0,3);
   document.getElementById('recent-libros').innerHTML = recentLibros.length ? recentLibros.map(e=>entryCardHTML(e)).join('') : empty;
 
   const recentSeries = sortRecent(db.entries.filter(e=>e.type==='serie')).slice(0,3);

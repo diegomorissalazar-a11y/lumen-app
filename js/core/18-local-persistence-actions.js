@@ -285,6 +285,7 @@ async function pullAndMerge(uid, silent) {
     if (typeof readCloudCompatibleV162 !== 'function') throw new Error('Módulo de lectura cloud v2 no está cargado');
     const remote = await readCloudCompatibleV162(uid);
     if (!remote) { if (!silent) showToast('La nube no tiene datos aún'); return; }
+    if(remote.entryTombstones&&typeof mergeLumenEntryTombstones==='function')mergeLumenEntryTombstones(remote.entryTombstones);
     const merged = mergeEntries(db.entries, remote.entries || []);
     restoreLocalImages(merged);
     db.entries = merged;
@@ -325,6 +326,7 @@ function subscribeToFirestore(uid) {
       const remote = await readCloudV162(uid);
     if(remote?.canonicalEntities) saveCanonicalEntities(remote.canonicalEntities);
       if (!remote) return;
+      if(remote.entryTombstones&&typeof mergeLumenEntryTombstones==='function')mergeLumenEntryTombstones(remote.entryTombstones);
       const merged = mergeEntries(db.entries, remote.entries || []);
       restoreLocalImages(merged);
       db.entries = merged;

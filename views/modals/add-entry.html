@@ -135,6 +135,14 @@
           <div style="font-size:10px;color:var(--ink4);margin-top:6px;line-height:1.4;">📦 Inventario indica que posees físicamente ese ejemplar; no crea un segundo libro.</div>
         </div>
 
+        <div class="field" style="padding:12px 14px;border:1px solid var(--border);border-radius:6px;background:var(--cream2);margin-top:8px;">
+          <label class="literary-checkbox" style="display:flex;align-items:center;gap:9px;cursor:pointer;">
+            <input type="checkbox" id="f-inventory-container" onchange="inventoryUpdateFormContentsButton()"> Este libro contiene otras obras
+          </label>
+          <div style="font-size:11px;color:var(--ink3);line-height:1.55;margin-top:5px;">Permite vincular cuentos, novelas u otras obras individuales, sin crear ejemplares físicos adicionales. Es independiente de «Recopilación / antología».</div>
+          <button type="button" id="f-inventory-contents-pick" class="btn btn-secondary btn-sm" style="display:none;margin-top:8px;" onclick="inventorySelectContentsFromForm()">Seleccionar obras contenidas</button>
+        </div>
+
         <datalist id="poesia-tradicion-list"></datalist><datalist id="poesia-corriente-list"></datalist><datalist id="poesia-generacion-list"></datalist><datalist id="hist-ambito-list"></datalist>
 
         <div id="poesia-fields" class="literary-meta-panel">

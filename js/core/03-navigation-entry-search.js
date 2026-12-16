@@ -82,6 +82,7 @@ function openModal(id) {
   document.getElementById(id).classList.add('open');
   if (id === 'modal-add' && !editingId) {
     resetForm();
+    if(typeof inventoryUpdateFormContentsButton==='function')inventoryUpdateFormContentsButton();
     document.getElementById('f-anio-lect').value = new Date().getFullYear();
     document.getElementById('fp-anio-visto').value = new Date().getFullYear();
     document.getElementById('fs-anio-visto').value = new Date().getFullYear();
@@ -149,6 +150,7 @@ function resetForm() {
   const origenAdqEl = document.getElementById('f-origen-adq'); if (origenAdqEl) origenAdqEl.value = '';
   const fechaAdqEl = document.getElementById('f-fecha-adq'); if (fechaAdqEl) fechaAdqEl.value = '';
   const invFlagEl = document.getElementById('f-en-inventario'); if (invFlagEl) invFlagEl.checked = false; syncInventoryChipState();
+  const containerFlag=document.getElementById('f-inventory-container'); if(containerFlag)containerFlag.checked=false;
   resetHistoriaFields();
   if (typeof resetLiteraryMetadataFields === 'function') resetLiteraryMetadataFields();
   resetGeneros();
@@ -882,6 +884,7 @@ function saveEntry() {
       abandono: document.getElementById('f-abandono').value.trim() || null,
       generos: getGenerosSeleccionados(),
       enInventario: !!document.getElementById('f-en-inventario')?.checked,
+      inventoryContainer: !!document.getElementById('f-inventory-container')?.checked,
       historia: getGenerosSeleccionados().includes('Historia') ? getHistoriaFromForm() : null,
       poesia: getGenerosSeleccionados().includes('Poesía') && typeof getPoetryMetadataFromForm==='function' ? getPoetryMetadataFromForm() : null,
       collectionMetadata: (getGenerosSeleccionados().includes('Cuento')||getGenerosSeleccionados().includes('Poesía')) && typeof getCollectionMetadataFromForm==='function' ? getCollectionMetadataFromForm() : null,
@@ -895,7 +898,7 @@ function saveEntry() {
     const manualOriginalPeriod=document.getElementById('f-periodo-original')?.value?.trim()||'';
     const finished = readingFieldsFromFinishDate(entry.finishDate);
     if (finished) { entry.finishDate = finished.finishDate; entry.mes = finished.mes; entry.anio = finished.anio; entry.estado = 'leido'; entry.progreso = 100; }
-    if (editingId) { const prev=db.entries.find(e=>e.id===editingId); if(prev?.bibliografia) entry.bibliografia=prev.bibliografia; if(prev?.isbn)entry.isbn=prev.isbn; if(prev?.anio_publicacion_original!=null)entry.anio_publicacion_original=prev.anio_publicacion_original; if(prev?.periodo_publicacion_inicio!=null)entry.periodo_publicacion_inicio=prev.periodo_publicacion_inicio; if(prev?.periodo_publicacion_fin!=null)entry.periodo_publicacion_fin=prev.periodo_publicacion_fin; }
+    if (editingId) { const prev=db.entries.find(e=>e.id===editingId); if(Array.isArray(prev?.containedWorkIds)&&prev.containedWorkIds.length){entry.containedWorkIds=prev.containedWorkIds.slice();entry.inventoryContainer=true;} if(prev?.bibliografia) entry.bibliografia=prev.bibliografia; if(prev?.isbn)entry.isbn=prev.isbn; if(prev?.anio_publicacion_original!=null)entry.anio_publicacion_original=prev.anio_publicacion_original; if(prev?.periodo_publicacion_inicio!=null)entry.periodo_publicacion_inicio=prev.periodo_publicacion_inicio; if(prev?.periodo_publicacion_fin!=null)entry.periodo_publicacion_fin=prev.periodo_publicacion_fin; }
     if (_pendingFormBibliography) { entry.bibliografia=_pendingFormBibliography; const bo=_pendingFormBibliography.obraOriginal||{},be=_pendingFormBibliography.edicionConsultada||{}; if(be.isbn)entry.isbn=be.isbn;if(be.editorialId)entry.editorialId=be.editorialId;if(be.traductorIds)entry.traductorIds=be.traductorIds;if(bo.anioPublicacionOriginal!=null)entry.anio_publicacion_original=Number(bo.anioPublicacionOriginal);if(bo.periodoInicio!=null)entry.periodo_publicacion_inicio=Number(bo.periodoInicio);if(bo.periodoFin!=null)entry.periodo_publicacion_fin=Number(bo.periodoFin); _pendingFormBibliography=null; }
     entry.bibliografia=entry.bibliografia||{}; entry.bibliografia.edicionConsultada=entry.bibliografia.edicionConsultada||{}; entry.bibliografia.obraOriginal=entry.bibliografia.obraOriginal||{};
     if(manualIsbn){entry.isbn=manualIsbn;entry.bibliografia.edicionConsultada.isbn=manualIsbn;}

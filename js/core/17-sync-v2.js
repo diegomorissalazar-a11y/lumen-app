@@ -49,6 +49,8 @@ function buildCloudDataV162() {
     rutaCustom: loadRutaCustomNodes(),
     rutaProgramas: loadProgramas(),
     inventory: loadInventory(),
+    entryTombstones: typeof lumenEntryTombstones==='function'?lumenEntryTombstones():{},
+    inventoryTombstones: typeof inventoryTombstones==='function'?inventoryTombstones():{},
     normBlacklist: loadNormBlacklist(),
     idiomasAprobados: loadIdiomasAprobados(),
     historicalLines: historicalLinesCatalog(),
@@ -149,6 +151,12 @@ async function readCloudCompatibleV162(uid) {
 }
 
 function applyRemoteModulesV162(remote) {
+  if(remote.entryTombstones&&typeof mergeLumenEntryTombstones==='function'){
+    mergeLumenEntryTombstones(remote.entryTombstones);
+    const removed=lumenEntryTombstones();
+    if(typeof db!=='undefined'&&Array.isArray(db.entries))db.entries=db.entries.filter(e=>!removed[e.id]);
+  }
+  if (remote.inventoryTombstones && typeof mergeInventoryTombstones==='function') mergeInventoryTombstones(remote.inventoryTombstones);
   if (remote.inventory) safeLocalSetItem(INVENTORY_KEY, JSON.stringify(mergeInventory(loadInventory(), remote.inventory)));
   if (remote.mapas) {
     const localMapas = loadMapas();

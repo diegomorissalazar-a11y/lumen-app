@@ -434,7 +434,21 @@ function normalizeMapasCanonical(input) {
   return m;
 }
 
+const LUMEN_ENTRY_REMOVED_KEY='lumen_entries_removed_v236';
+function lumenEntryTombstones(){
+  try {const obj=JSON.parse(localStorage.getItem(LUMEN_ENTRY_REMOVED_KEY)||'{}');return obj&&typeof obj==='object'&&!Array.isArray(obj)?obj:{};}
+  catch(e){return {};}
+}
+function mergeLumenEntryTombstones(remote){
+  const tomb=lumenEntryTombstones();Object.entries(remote||{}).forEach(([id,ts])=>{if(id)tomb[id]=Math.max(Number(tomb[id]||0),Number(ts||0));});
+  safeLocalSetItem(LUMEN_ENTRY_REMOVED_KEY,JSON.stringify(tomb));return tomb;
+}
+function markLumenEntryDeleted(id){if(!id)return;mergeLumenEntryTombstones({[id]:Date.now()});}
+
 function mergeEntries(local, remote) {
+  const entryRemovals=lumenEntryTombstones();
+  local=(local||[]).filter(e=>e&&!entryRemovals[e.id]);
+  remote=(remote||[]).filter(e=>e&&!entryRemovals[e.id]);
   const normalizeEntry = e => {
     if (e.type) {
       const t = e.type.toLowerCase().trim()
@@ -561,7 +575,8 @@ function mergeEntries(local, remote) {
     }
   });
 
-  return Object.values(byCanon);
+  const removed=lumenEntryTombstones();
+  return Object.values(byCanon).filter(e=>!removed[e.id]);
 }
 
 // Analiza diferencias entre dos arrays de entradas para mostrar resumen
@@ -898,6 +913,7 @@ async function pullAndMergeLegacyV1(uid, silent) {
     const snap = await firestore.collection('users').doc(uid).collection('data').doc('library').get();
     if (snap.exists) {
       const remote = snap.data();
+      if(remote.entryTombstones)mergeLumenEntryTombstones(remote.entryTombstones);
       const remoteEntries = remote.entries || [];
       const localCount  = db.entries.length;
       const remoteCount = remoteEntries.length;
@@ -908,6 +924,7 @@ async function pullAndMergeLegacyV1(uid, silent) {
       restoreLocalImages(merged);
       db.entries = merged;
       safeLocalSetItem(DB_KEY, JSON.stringify(lightweightLocalDB(db)), {prune:true});
+      if(remote.inventoryTombstones&&typeof mergeInventoryTombstones==='function')mergeInventoryTombstones(remote.inventoryTombstones);
       if (remote.inventory) {
         safeLocalSetItem(INVENTORY_KEY, JSON.stringify(mergeInventory(loadInventory(), remote.inventory)));
       }
@@ -1003,10 +1020,12 @@ function subscribeToFirestoreLegacyV1(uid) {
   unsubscribeSnapshot = docRef.onSnapshot({ includeMetadataChanges: false }, snap => {
     if (!snap.exists) return;
     const remote = snap.data();
+    if(remote.entryTombstones)mergeLumenEntryTombstones(remote.entryTombstones);
     const merged = mergeEntries(db.entries, remote.entries || []);
     restoreLocalImages(merged);  // recuperar imágenes base64 locales
     db.entries = merged;
     safeLocalSetItem(DB_KEY, JSON.stringify(lightweightLocalDB(db)), {prune:true});
+    if(remote.inventoryTombstones&&typeof mergeInventoryTombstones==='function')mergeInventoryTombstones(remote.inventoryTombstones);
     if (remote.inventory) {
       safeLocalSetItem(INVENTORY_KEY, JSON.stringify(mergeInventory(loadInventory(), remote.inventory)));
     }

@@ -649,6 +649,8 @@ function integralRestoreLabel(key) {
   const labels = {
     lumen_db_v1: 'Biblioteca y actividad principal',
     lumen_inventory_v1: 'Inventario físico',
+    lumen_inventory_removed_v236: 'Inventario: registros retirados',
+    lumen_entries_removed_v236: 'Biblioteca: fichas retiradas',
     lumen_mapas_v1: 'Mapas e influencias',
     lumen_desafios_v1: 'Desafíos',
     lumen_meta_semanal_pags_v1: 'Meta semanal',

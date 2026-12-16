@@ -492,6 +492,7 @@ function entryCardHTML(e) {
           ${metaLine ? `<span style="font-size:10px;color:var(--ink4);">${metaLine}</span>` : ''}
           ${generosHtml.replace(/openGeneroQuick\('${e.id}'\)/g, `openGeneroQuick('${String(e.id).replace(/\'/g,"\\'")}')`)}
           ${inventoryBadge}
+          ${e.type==='libro' && (e.inventoryContainer||(Array.isArray(e.containedWorkIds)&&e.containedWorkIds.length)) && libFilter!=='inventario' ? `<button class="btn btn-secondary btn-sm" style="width:auto;font-size:10px;padding:4px 9px;" onclick="event.stopPropagation();openInventoryContents('${safeId}')">${(e.containedWorkIds||[]).length?'Editar obras':'Vincular obras'}</button>` : ''}
           ${notasBadge}
         </div>
       </div>
@@ -528,6 +529,7 @@ function showDetail(id) {
     const espera = libroEsperaInfo(e);
     if (espera) html += row('Tiempo espera', formatDiasEspera(espera.dias));
     if (e.enInventario || bookHasInventoryRecord(e.id)) html += row('Inventario', 'Sí · ejemplar físico');
+    if(e.inventoryContainer||(Array.isArray(e.containedWorkIds)&&e.containedWorkIds.length))html+=row('Obras contenidas',typeof inventoryContainerState==='function' ? (()=>{const st=inventoryContainerState(e);return st.total?`${st.read} de ${st.total} leídas`:'Pendientes de vincular';})() : 'Activado');
     if (e.historia && (e.generos||[]).includes('Historia')) {
       const h=e.historia;
       html += `<div style="clear:both;margin-top:14px;padding:12px 14px;border:1px solid var(--border);background:var(--cream2);border-radius:6px;"><div style="font-family:var(--font-serif);font-size:16px;font-weight:700;margin-bottom:8px;">🏛️ Mapa histórico</div>`;
@@ -576,6 +578,7 @@ function showDetail(id) {
   if (e.notas) html += `<div style="margin-top:14px;padding:12px;background:var(--cream2);border-radius:4px;font-family:var(--font-serif);font-style:italic;font-size:14px;color:var(--ink2);line-height:1.5;">${e.notas.replace(/</g,'&lt;').replace(/>/g,'&gt;')}</div>`;
   html += `<div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap;">
     ${e.type==='libro' && e.estado!=='leyendo' && (e.enInventario || (typeof bookHasInventoryRecord==='function' && bookHasInventoryRecord(e.id))) ? `<button class="btn btn-primary btn-sm" onclick="startReadingFromInventoryEntry('${e.id}')">📖 Empezar a leer</button>` : ''}
+    ${e.type==='libro'&&(e.inventoryContainer||(Array.isArray(e.containedWorkIds)&&e.containedWorkIds.length)) ? `<button class="btn btn-secondary btn-sm" onclick="closeModal('modal-detail');openInventoryContents('${e.id}')">${(e.containedWorkIds||[]).length?'Editar obras':'Vincular obras'}</button>` : ''}
     <button class="btn btn-secondary btn-sm" onclick="editEntry('${e.id}')">✏ Editar</button>
     ${e.type === 'pelicula' ? `<button class="btn btn-secondary btn-sm" onclick="wikiCompletarIndividual('${e.id}')" style="background:var(--cream2);">🌐 Wikipedia</button>` : ''}
     <button class="btn btn-sm" style="background:var(--red);color:var(--cream);width:auto;" onclick="deleteEntry('${e.id}')">🗑 Eliminar</button>
@@ -834,6 +837,7 @@ function editEntry(id) {
       document.getElementById('f-abandono').value = e.abandono||'';
       setGenerosSeleccionados(e.generos||[]);
       const invFlag = document.getElementById('f-en-inventario'); if(invFlag) invFlag.checked = !!e.enInventario || bookHasInventoryRecord(e.id); syncInventoryChipState();
+      const containerFlag=document.getElementById('f-inventory-container');if(containerFlag)containerFlag.checked=!!e.inventoryContainer||(Array.isArray(e.containedWorkIds)&&e.containedWorkIds.length>0);if(typeof inventoryUpdateFormContentsButton==='function')inventoryUpdateFormContentsButton();
       setHistoriaFields(e.historia || null);
       if (typeof setLiteraryMetadataFields === 'function') setLiteraryMetadataFields(e);
     } else if (e.type === 'pelicula') {
@@ -875,7 +879,30 @@ function editEntry(id) {
 }
 
 function deleteEntry(id) {
+  const target=db.entries.find(e=>e.id===id);
+  if(!target)return;
+  const linkedWorks=db.entries.some(e=>e.id!==id&&Array.isArray(e.containedWorkIds)&&e.containedWorkIds.includes(id));
+  const referencedInMap=typeof loadMapas==='function'&&JSON.stringify(loadMapas()||{}).includes(JSON.stringify(id));
+  const referencedInItinerary=typeof loadItinerarios==='function'&&JSON.stringify(loadItinerarios()||[]).includes(JSON.stringify(id));
+  if(linkedWorks||referencedInMap||referencedInItinerary){showToast('Esta ficha tiene obras, mapas o itinerarios vinculados. Desvincula las referencias antes de eliminar.',5500);return;}
+  if((Array.isArray(target.readDates)&&target.readDates.length)||target.finishDate){
+    if(!confirm('Esta ficha conserva historial de lectura. ¿Confirmas eliminarlo? Guarda un respaldo antes.'))return;
+  }
   if (!confirm('¿Eliminar de tu biblioteca?')) return;
+  const affected=typeof loadInventory==='function'?loadInventory().filter(x=>x.linkedEntryId===id):[];
+  if(affected.length){
+    const choice=confirm('Esta ficha tiene '+affected.length+' registro(s) físicos asociados. Aceptar: retirar también esas referencias físicas (sin afectar otras fichas). Cancelar: conservar los registros físicos sin vínculo.');
+    if(choice){
+      if(typeof inventoryReviewBackup==='function')inventoryReviewBackup();
+      if(typeof retireInventoryRecords==='function')retireInventoryRecords(affected.map(x=>x.inventoryId));
+      saveInventory(loadInventory().filter(x=>x.linkedEntryId!==id),false);
+    }else{
+      const inv=loadInventory();inv.forEach(x=>{if(x.linkedEntryId===id){x.linkedEntryId='';x.manualUnlinked=true;x._updatedAt=Date.now();}});saveInventory(inv,false);
+    }
+  }
+  // No permitir que los contenedores conserven referencias inválidas.
+  db.entries.forEach(e=>{if(Array.isArray(e.containedWorkIds)&&e.containedWorkIds.includes(id)){e.containedWorkIds=e.containedWorkIds.filter(x=>x!==id);e._updatedAt=Date.now();}});
+  if(typeof markLumenEntryDeleted==='function')markLumenEntryDeleted(id);
   db.entries = db.entries.filter(e => e.id !== id);
   saveDB();
   closeModal('modal-detail');
