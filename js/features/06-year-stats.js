@@ -60,6 +60,8 @@ function renderYear() {
       <b>Páginas registradas</b> usa el historial diario por fecha. <b>Páginas de libros terminados</b> suma la extensión completa de los libros cerrados en ${currentYear}.
     </div>
 
+    ${typeof itinerarioAnual==='function'?(()=>{const plan=itinerarioAnual(currentYear),f=n=>Number(n||0).toLocaleString('es-CL');return `<section class="itin-year-mini"><div><span>PLAN LECTOR · ${currentYear}</span><h3>Mis itinerarios</h3></div><div class="itin-year-mini-grid"><div><strong>${plan.rutas}</strong><small>Itinerarios</small></div><div><strong>${f(plan.paginasPendientes)}</strong><small>Págs. pendientes</small></div><div><strong>${plan.paginasDia===null?'—':plan.paginasDia.toLocaleString('es-CL',{maximumFractionDigits:1})}</strong><small>Págs./día necesarias</small></div></div>${plan.sinPaginas?`<p>${plan.sinPaginas} libros sin páginas: estimación incompleta</p>`:''}<button type="button" class="itin-year-go" onclick="gotoItinerarios()">Explorar itinerarios →</button></section>`;})():''}
+
     <!-- LIBROS CHART -->
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;flex-wrap:wrap;gap:6px;">
       <div style="font-family:var(--font-serif);font-size:15px;font-weight:700;font-style:italic;">📚 Lectura por mes</div>
