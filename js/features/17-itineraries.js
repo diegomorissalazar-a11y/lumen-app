@@ -5,6 +5,7 @@ let itinerarioAbierto = null;
 let itinerarioBuscarLibro = '';
 let itinerarioAnioVista = new Date().getFullYear();
 let itinerarioMenuAbierto = null;
+let itinerarioAdminAbierto = null;
 const ITINERARIO_COLORES = ['#8C7298','#A28043','#9D5D50','#5C788A','#66756C','#A56D83'];
 const ITINERARIO_ICONOS = ['landmark','globe','book-open','library','search','feather','book','compass','graduation-cap'];
 function itinerarioCambiarAnio(value){
@@ -36,7 +37,7 @@ function itinerarioSetVisual(id,field,value){
   it[field]=value;it.updatedAt=Date.now();if(saveItinerarios(all))renderItinerarios();
 }
 function itinerarioToggleMenu(id){itinerarioMenuAbierto=itinerarioMenuAbierto===id?null:id;renderItinerarios();}
-function itinerarioIrAdministrar(id){itinerarioMenuAbierto=null;itinerarioAbierto=id;renderItinerarios();document.getElementById('itinerarios-list')?.scrollIntoView?.({behavior:'smooth',block:'nearest'});}
+function itinerarioIrAdministrar(id){itinerarioMenuAbierto=null;itinerarioAbierto=id;itinerarioAdminAbierto=id;renderItinerarios();const panel=document.getElementById('itin-admin-'+id);if(panel){panel.hidden=false;document.getElementById('itin-admin-button-'+id)?.setAttribute('aria-expanded','true');panel.scrollIntoView?.({behavior:'smooth',block:'nearest'});}else document.getElementById('itinerarios-list')?.scrollIntoView?.({behavior:'smooth',block:'nearest'});}
 function itinerarioLocalHoy(){
   const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santiago',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
   const get=x=>Number(parts.find(p=>p.type===x)?.value);
@@ -339,33 +340,54 @@ function itinerarioFiltrarLibros(id,query){
   if(!it||!el)return;
   el.innerHTML=itinerarioSelectOptions(it,query);
 }
+function itinerarioAbrirFicha(bookId){
+  const book=itinerarioBook(bookId);
+  if(!book){showToast('La ficha del libro no está disponible');return;}
+  if(typeof showDetail==='function')showDetail(book.id);
+}
+function itinerarioToggleAdmin(id){
+  itinerarioAdminAbierto=itinerarioAdminAbierto===id?null:id;
+  const el=document.getElementById('itin-admin-'+id);
+  if(!el)return;
+  el.hidden=itinerarioAdminAbierto!==id;
+  const btn=document.getElementById('itin-admin-button-'+id);
+  if(btn)btn.setAttribute('aria-expanded',String(!el.hidden));
+}
 function itinerarioDetalle(it){
   const m=itinerarioMetrics(it),links=itinerarioBooks(it),uniqueId=itinerarioEsc(it.id);
-  const yr=Number(itinerarioAnioVista), plan=itinerarioPlanAnualRuta(it,yr);
-  const annual=itinerarioAnual(yr);
-  const weight=annual.metaPaginas?Math.round(100*plan.pages/annual.metaPaginas):null;
+  const yr=Number(itinerarioAnioVista),plan=itinerarioPlanAnualRuta(it,yr),annual=itinerarioAnual(yr);
   const readonly=itinerarioEstado(it)!=='activo';
+  const identity=itinerarioIdentidad(it);
+  const fmt=n=>Number(n||0).toLocaleString('es-CL');
   const rows=links.map((l,i)=>{
-    const b=l.book,missing=!b,pages=Number(b?.paginas),p=itinerarioPageProgress(b);
-    return `<div class="itinerario-book-row"><div class="itinerario-book-head"><div><div class="itinerario-book-name">${i+1}. ${itinerarioEsc(b?.titulo||'Ficha no encontrada')}</div><div class="itinerario-book-meta">${itinerarioEsc(b?.autor||'')}${missing?' · Falta ficha':` · ${b.estado==='leido'?'Leído':b.estado==='leyendo'?'En curso':b.estado==='abandonado'?'Abandonado':'Pendiente'} · ${pages>0?`${p} / ${pages} págs.`:'Páginas sin registrar'}`}</div></div>
-    ${pages>0?'':!missing?`<button class="btn btn-secondary btn-sm itinerario-mini" onclick="itinerarioAbrirPaginas('${itinerarioEsc(l.libroId)}')">Completar páginas</button>`:''}
-    ${missing?'':`<label class="itinerario-availability-label">Disponibilidad <select class="input" onchange="itinerarioCambiarDisponibilidad('${itinerarioEsc(l.libroId)}',this.value)">
-      ${[['sin_especificar','Sin especificar'],['fisico','Físico'],['digital','PDF / EPUB'],['por_adquirir','Por adquirir']].map(([v,t])=>`<option value="${v}" ${itinerarioDisponibilidad(b)===v?'selected':''}>${t}</option>`).join('')}</select></label>`}
-    ${readonly?'':`<div class="itinerario-actions" style="margin:0"><button class="btn btn-secondary btn-sm itinerario-mini" onclick="itinerarioMoverLibro('${uniqueId}','${itinerarioEsc(l.libroId)}',-1)" ${i===0?'disabled':''} title="Subir">↑</button><button class="btn btn-secondary btn-sm itinerario-mini" onclick="itinerarioMoverLibro('${uniqueId}','${itinerarioEsc(l.libroId)}',1)" ${i===links.length-1?'disabled':''} title="Bajar">↓</button><button class="btn btn-secondary btn-sm itinerario-mini" onclick="itinerarioQuitarLibro('${uniqueId}','${itinerarioEsc(l.libroId)}')" title="Quitar solo de este itinerario">Quitar</button></div>`}</div>`;
+    const b=l.book,missing=!b,pages=Number(b?.paginas),p=b?itinerarioPageProgress(b):0;
+    const state=missing?'sin-vincular':b.estado==='leido'?'leido':b.estado==='leyendo'?'leyendo':b.estado==='abandonado'?'abandonado':'pendiente';
+    const status={leido:'Leído',leyendo:'En curso',abandonado:'Abandonado',pendiente:'Pendiente','sin-vincular':'Sin vincular'}[state];
+    const symbol={leido:'✓',leyendo:'◐',abandonado:'×',pendiente:String(i+1),'sin-vincular':'!'}[state];
+    const pct=pages>0?Math.min(100,Math.round(100*p/pages)):null;
+    const rest=pages>0?Math.max(0,pages-p):null;
+    return `<div class="itin-metro-stop itin-metro-${state}">
+      <div class="itin-metro-track"><span class="itin-metro-node" aria-label="Estación ${i+1}, ${status}">${symbol}</span></div>
+      <div class="itin-metro-book">
+        <button type="button" class="itin-metro-book-link" ${missing?'disabled':`onclick="itinerarioAbrirFicha('${itinerarioEsc(l.libroId)}')"`}><strong>${itinerarioEsc(b?.titulo||'Ficha bibliográfica no encontrada')}</strong><span class="itin-metro-book-arrow">${missing?'':'↗'}</span></button>
+        <div class="itin-metro-author">${itinerarioEsc(b?.autor||'Autor no registrado')}</div>
+        <div class="itin-metro-meta"><span class="itin-metro-state">${status}</span><span>${pages>0?`${fmt(p)} / ${fmt(pages)} págs. · ${fmt(rest)} pendientes`:'Extensión no registrada'}</span>${pct!==null?`<strong>${pct}%</strong>`:''}</div>
+        ${pct!==null?`<div class="itin-metro-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Progreso del libro"><span style="width:${pct}%"></span></div>`:''}
+        ${missing?'':`<div class="itin-metro-compact-actions">${pages>0?'':`<button type="button" onclick="itinerarioAbrirPaginas('${itinerarioEsc(l.libroId)}')">Registrar páginas</button>`}${readonly?'':`<button type="button" onclick="itinerarioMoverLibro('${uniqueId}','${itinerarioEsc(l.libroId)}',-1)" ${i===0?'disabled':''} aria-label="Mover libro arriba">↑</button><button type="button" onclick="itinerarioMoverLibro('${uniqueId}','${itinerarioEsc(l.libroId)}',1)" ${i===links.length-1?'disabled':''} aria-label="Mover libro abajo">↓</button>`}</div>`}
+      </div>
+    </div>`;
   }).join('');
-  return `<div class="itinerario-metrics">
-    ${[['Libros',m.total],['Pendientes',m.pendientes],['En curso',m.leyendo],['Terminados',m.leidos],['Páginas conocidas',m.paginasTotales],['Páginas leídas',m.paginasLeidas],['Páginas restantes',m.paginasRestantes],['En inventario',m.disponibles],['Digital',m.digitales],['Por adquirir',m.porAdquirir],['Sin especificar',m.sinDisponibilidad]].map(([label,n])=>`<div class="itinerario-metric"><b>${Number(n).toLocaleString('es-CL')}</b><span>${label}</span></div>`).join('')}
-  </div><div class="itinerario-muted">Avance: ${m.pctLibros}% por libros · ${m.pctPaginas===null?'Sin extensión conocida':m.pctPaginas+'% por páginas'}${m.sinPaginas?` · ${m.sinPaginas} ficha(s) sin páginas`:''}${m.missing?` · ${m.missing} referencia(s) sin ficha`:''}</div>
-  <div class="itinerario-status">Primera lectura registrada: ${m.inicioLectura||'sin fecha'} · Último avance: ${m.ultimoAvance||'sin fecha'}</div>
-  <div class="itinerario-progress"><div style="width:${Math.min(100,m.pctLibros)}%"></div></div>
-  <div class="itinerario-annual">Libros del itinerario: ${plan.books} · ${plan.pages.toLocaleString('es-CL')} páginas conocidas${plan.unknown?` · ${plan.unknown} sin extensión`:''}${weight!==null?` · equivalen al ${weight}% de la meta anual de páginas`:''}.</div>
-  ${rows||'<p class="itinerario-muted">No hay libros asignados. Puedes añadir una ficha del catálogo.</p>'}
-  ${readonly?'':`<div class="itinerario-book-picker"><label>Buscar título o autor<input class="input" type="search" placeholder="Escribe para filtrar el catálogo" oninput="itinerarioFiltrarLibros('${uniqueId}',this.value)"></label><label>Agregar libro del catálogo<select class="input" id="itin-pick-${uniqueId}">${itinerarioSelectOptions(it)}</select></label>
-  <button class="btn btn-secondary btn-sm" style="width:auto;" onclick="itinerarioAgregar('${uniqueId}')">+ Agregar</button>
-  <button class="btn btn-secondary btn-sm" style="width:auto;" onclick="openAddModal();showToast('Crea la ficha en Biblioteca y luego vuelve a vincularla')">+ Crear ficha</button></div>
-  `}
-  ${!readonly?`<div class="itinerario-transfer-block"><strong>Trasladar una lectura pendiente a otro año</strong><div class="itinerario-transfer-controls"><select class="input" id="itin-transfer-book-${uniqueId}" aria-label="Libro para trasladar"><option value="">Seleccionar libro pendiente</option>${links.filter(l=>l.book&&l.book.estado!=='leido').map(l=>`<option value="${itinerarioEsc(l.libroId)}">${itinerarioEsc(l.book.titulo)}</option>`).join('')}</select><select class="input" id="itin-transfer-dest-${uniqueId}" aria-label="Itinerario de destino"><option value="">Elegir itinerario futuro</option>${loadItinerarios().filter(x=>!x.deletedAt&&itinerarioEstado(x)==='activo'&&x.id!==it.id&&Number(x.anioAporte)>Number(it.anioAporte||0)).map(x=>`<option value="${itinerarioEsc(x.id)}">${itinerarioEsc(x.nombre)} · ${x.anioAporte}</option>`).join('')}</select><button class="btn btn-secondary btn-sm" onclick="itinerarioTrasladarLibro('${uniqueId}',document.getElementById('itin-transfer-book-${uniqueId}').value,document.getElementById('itin-transfer-dest-${uniqueId}').value)">Trasladar</button></div><small>Crea primero un itinerario del año de destino. No se modifica la ficha del libro.</small></div>`:''}
-  <div id="itin-status-${uniqueId}" class="itinerario-status"></div>`;
+  const adminRows=links.map(l=>{const b=l.book;return `<div class="itin-metro-admin-row"><span>${itinerarioEsc(b?.titulo||'Ficha sin vincular')}</span>${b?`<label>Disponibilidad <select class="input" onchange="itinerarioCambiarDisponibilidad('${itinerarioEsc(l.libroId)}',this.value)">${[['sin_especificar','Sin especificar'],['fisico','Físico'],['digital','PDF / EPUB'],['por_adquirir','Por adquirir']].map(([v,t])=>`<option value="${v}" ${itinerarioDisponibilidad(b)===v?'selected':''}>${t}</option>`).join('')}</select></label>`:''}${readonly?'':`<button class="btn btn-secondary btn-sm" onclick="itinerarioQuitarLibro('${uniqueId}','${itinerarioEsc(l.libroId)}')">Quitar</button>`}</div>`}).join('');
+  return `<section class="itin-metro-detail" style="--itin-color:${identity.color}">
+    <header class="itin-metro-heading"><span class="itin-metro-label">RECORRIDO · ${yr}</span><h3>${itinerarioEsc(it.nombre)}</h3><p>${fmt(m.leidos)} de ${fmt(m.total)} libros terminados · ${fmt(m.paginasRestantes)} páginas pendientes conocidas</p><div class="itin-metro-summary"><span>${m.pctPaginas===null?'Avance de páginas sin determinar':`${m.pctPaginas}% de avance por páginas`}</span><span>${fmt(m.leyendo)} en curso</span><span>${fmt(m.pendientes)} pendientes</span></div></header>
+    <div class="itin-metro-line">${rows||'<p class="itinerario-muted">Aún no hay estaciones. Agrega libros desde Administrar.</p>'}</div>
+    ${m.sinPaginas||m.missing?`<p class="itinerario-warning">Estimación incompleta: ${m.sinPaginas} libros sin extensión, ${m.missing} referencias sin ficha.</p>`:''}
+    <div class="itin-metro-admin-wrap"><button type="button" class="itin-metro-admin-toggle" id="itin-admin-button-${uniqueId}" aria-expanded="${itinerarioAdminAbierto===it.id}" onclick="itinerarioToggleAdmin('${uniqueId}')">Administrar libros y disponibilidad <span>⌄</span></button>
+    <div class="itin-metro-admin-panel" id="itin-admin-${uniqueId}" ${itinerarioAdminAbierto===it.id?'':'hidden'}><div class="itinerario-status">Primera lectura: ${m.inicioLectura||'sin fecha'} · Último avance: ${m.ultimoAvance||'sin fecha'}</div>${adminRows}
+    ${readonly?'':`<div class="itinerario-book-picker"><label>Buscar título o autor<input class="input" type="search" placeholder="Filtrar el catálogo" oninput="itinerarioFiltrarLibros('${uniqueId}',this.value)"></label><label>Agregar libro<select class="input" id="itin-pick-${uniqueId}">${itinerarioSelectOptions(it)}</select></label><button class="btn btn-secondary btn-sm" onclick="itinerarioAgregar('${uniqueId}')">+ Agregar</button><button class="btn btn-secondary btn-sm" onclick="openAddModal();showToast('Crea la ficha en Biblioteca y luego vuelve a vincularla')">+ Crear ficha</button></div>`}
+    ${readonly?'':`<div class="itinerario-transfer-block"><strong>Traslado manual entre años</strong><div class="itinerario-transfer-controls"><select class="input" id="itin-transfer-book-${uniqueId}" aria-label="Libro para trasladar"><option value="">Seleccionar libro pendiente</option>${links.filter(l=>l.book&&l.book.estado!=='leido').map(l=>`<option value="${itinerarioEsc(l.libroId)}">${itinerarioEsc(l.book.titulo)}</option>`).join('')}</select><select class="input" id="itin-transfer-dest-${uniqueId}" aria-label="Itinerario de destino"><option value="">Elegir itinerario futuro</option>${loadItinerarios().filter(x=>!x.deletedAt&&itinerarioEstado(x)==='activo'&&x.id!==it.id&&Number(x.anioAporte)>Number(it.anioAporte||0)).map(x=>`<option value="${itinerarioEsc(x.id)}">${itinerarioEsc(x.nombre)} · ${x.anioAporte}</option>`).join('')}</select><button class="btn btn-secondary btn-sm" onclick="itinerarioTrasladarLibro('${uniqueId}',document.getElementById('itin-transfer-book-${uniqueId}').value,document.getElementById('itin-transfer-dest-${uniqueId}').value)">Trasladar</button></div><small>El libro mantiene su ficha y su historial.</small></div>`}
+    <div id="itin-status-${uniqueId}" class="itinerario-status"></div></div></div>
+  </section>`;
 }
 function renderItinerarios(){
   const list=document.getElementById('itinerarios-list'),summary=document.getElementById('itinerarios-resumen');if(!list||!summary)return;
@@ -378,7 +400,7 @@ function renderItinerarios(){
   const rail=routes.map(it=>({it,color:itinerarioIdentidad(it).color,pages:(it.libros||[]).reduce((acc,l)=>{const b=itinerarioBook(l.libroId);return acc+(b&&Number(b.paginas)>0?itinerarioPendientesLibro(b,y):0);},0)}));
   // Una misma ficha puede tener dos colores en la representación, pero cuenta una vez en los totales.
   const sumRails=rail.reduce((n,x)=>n+x.pages,0);
-  summary.innerHTML=`<section class="itin-hero"><div class="itin-eyebrow">LUMEN · PLAN LECTOR ${y}</div><h2>Itinerarios de lectura</h2><div class="itin-hero-kpis">${[['Meta de libros',annual.metaLibros||'—'],['Meta de páginas',annual.metaPaginas?fmt(annual.metaPaginas):'—'],['Itinerarios',annual.rutas],['Libros planificados',annual.libros]].map(([l,v])=>`<div><strong>${v}</strong><span>${l}</span></div>`).join('')}</div></section>
+  summary.innerHTML=`<section class="itin-hero"><div class="itin-eyebrow">LUMEN · PLAN LECTOR ${y}</div><div class="itin-hero-title"><h2>Itinerarios de lectura</h2><button type="button" class="itin-configure-meta" onclick="openDesafioModal(itinerarioAnioVista)" aria-label="Configurar metas del año seleccionado">Configurar metas ${y}</button></div><div class="itin-hero-kpis">${[['Meta de libros',annual.metaLibros||'—'],['Meta de páginas',annual.metaPaginas?fmt(annual.metaPaginas):'—'],['Itinerarios',annual.rutas],['Libros planificados',annual.libros]].map(([l,v])=>`<div><strong>${v}</strong><span>${l}</span></div>`).join('')}</div></section>
     <section class="itin-budget"><div class="itin-budget-head"><h3>Viabilidad del año</h3><span>${days?`${days} días disponibles`:'Año finalizado'}</span></div><div class="itin-budget-numbers"><div><strong>${fmt(annual.paginasPendientes)}</strong><span>Páginas pendientes conocidas</span></div><div><strong>${annual.paginasDia===null?'—':annual.paginasDia.toLocaleString('es-CL',{maximumFractionDigits:1})}</strong><span>Páginas necesarias por día</span></div><div><strong>${annual.paginasSemana===null?'—':annual.paginasSemana.toLocaleString('es-CL',{maximumFractionDigits:0})}</strong><span>Páginas necesarias por semana</span></div></div>
     <div class="itin-budget-bar" role="img" aria-label="Distribución orientativa por itinerario, puede incluir libros compartidos">${annual.metaPaginas?rail.map(r=>`<span style="width:${Math.min(100,r.pages/Math.max(annual.metaPaginas,sumRails)*100)}%;background:${r.color}"></span>`).join(''):''}</div>
     <div class="itin-budget-foot"><span>${fmt(annual.totalPages)} páginas leídas en ${y} · ${annual.totalFinished} libros terminados</span><strong class="${annual.margen!==null&&annual.margen<0?'itinerario-warning':''}">${annual.margen===null?'Meta de páginas sin configurar':annual.margen<0?`${fmt(-annual.margen)} páginas sobre la meta`:`${fmt(annual.margen)} páginas de capacidad estimada disponibles`}</strong></div>

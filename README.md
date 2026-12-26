@@ -1,35 +1,34 @@
-# LUMEN v237 — Itinerarios anuales y resumen visual
-Fecha: 24-12-2026
-Versión base: v236
+# LUMEN v238 — Metas anuales y recorrido vertical tipo metro
 
-## Cambios implementados
-- Resumen editorial anual y tarjetas sándwich compactas, con líneas mini-metro, sin portadas.
-- Colores e iconos configurables, aplicados a itinerarios existentes mediante valores de presentación no destructivos.
-- Menú contextual de tres puntos, preservando las acciones existentes de edición, cierre, archivo, eliminación y continuación.
-- Planificación por año y visibilidad de itinerarios sin año asignado para que el usuario decida su año.
-- Viabilidad dinámica según páginas pendientes conocidas, lectura anual registrada y días restantes según calendario de Santiago.
-- Evita doble contabilización de la misma ficha en el total anual.
-- Resumen compacto de itinerarios en Mi Año, con acceso directo.
-- Traslado manual de libros no terminados entre itinerarios de años posteriores, sin alterar biblioteca ni historial.
-- Continuaciones temáticas heredan identidad visual y parten del año siguiente por defecto.
+**Fecha:** 26-12-2026  
+**Base:** v237 — `LUMEN_v237_rediseño_itinerarios.zip`.
 
-## Archivos cambiados
-`index.html`, `manifest.json`, `js/bootstrap.js`, `js/features/17-itineraries.js`, `js/features/06-year-stats.js`, `css/12-itineraries.css`, `views/screens/itineraries.html`, `README.md`.
+## Cambios
 
-## Módulos no tocados
-Firebase Auth, motor de sincronización, almacenamiento central, exportadores, inventario bibliográfico, Mapas e Influencias, estadísticas restantes, tipografías, colores globales y lógica de calendario semanal.
+- **FIX-01:** botón *Configurar metas [año]* en el encabezado de Itinerarios. Abre el formulario existente de desafío lector con el año de la vista (admite futuro, p. ej. 2027). Conserva `lumen_desafios_v1` y utiliza la sincronización actual. Al guardar, refresca resumen de itinerarios y, si corresponde, Mi Año.
+- **FIX-02:** el detalle expandido presenta un recorrido vertical de estaciones, sin portadas, por libro; incluye título, autor, estado, páginas leídas/pendientes, barra de progreso y acceso a la ficha. El orden permanece modificable con flechas.
+- Los controles existentes de disponibilidad, agregar, quitar y trasladar están en **Administrar libros y disponibilidad**, que conserva su estado expandido tras reordenamientos y nuevas renderizaciones.
+- Se mantienen los colores y las tipografías LUMEN. No se introduce ninguna librería externa.
 
 ## Publicación
-El ZIP incluye `index.html` en la raíz y carpetas `js/`, `css/`, `views/`, `assets/`; `audits/` contiene informes y pruebas, y **NO se publica en GitHub**. Subir a GitHub solo los archivos y carpetas de la aplicación.
 
-## Pruebas antes de usar
-1. Crear un respaldo de la biblioteca desde LUMEN.
-2. Cargar v237 y abrir Mi Año → Itinerarios.
-3. Verificar la asignación de año de las rutas antiguas, incluidas las que no tienen año.
-4. Probar menú de tres puntos, color/icono, edición, cierre/reapertura y una continuación.
-5. Crear un itinerario para 2028 y trasladar manualmente un libro pendiente de 2027.
-6. Comprobar que el libro conserva su historial, y que la suma anual no cuenta dos veces libros compartidos.
-7. Comprobar sincronización entre dispositivos antes de editar simultáneamente los mismos itinerarios.
+Subir a GitHub Pages los archivos de la aplicación desde la raíz del ZIP (`index.html`, `css/`, `js/`, `views/`, `assets/`, `manifest.json`). La carpeta `audits/` es documentación de desarrollo y no requiere publicarse.
 
-## Limitaciones de la etapa 1
-El recorrido de metro vertical, el mapa interactivo global, las estaciones compartidas en mapas, las ramificaciones jerárquicas y el arrastre móvil corresponden a etapas posteriores. No hay pruebas de Firebase real ni de interacción gráfica en navegador autenticado en este entorno. Los libros sin extensión dan estimación incompleta; el cálculo de páginas históricas sin fechas precisas depende de la información disponible.
+## Validación
+
+- Sintaxis revisada de 31 archivos JS con `node --check`.
+- Pruebas automatizadas de itinerarios existentes, arranque modular y dos fixes nuevas: ver `audits/`.
+- Los datos del usuario se conservan en el navegador/Firebase; no vienen incluidos en el ZIP.
+- No se ha realizado prueba manual real en Edge/Safari ni sincronización real de dos dispositivos. Verificar antes de dar la versión por aprobada.
+
+## Pruebas manuales sugeridas
+
+1. Abrir Itinerarios, seleccionar 2027, pulsar *Configurar metas 2027*, guardar 30 libros y 10.950 páginas; verificar cabecera y Mi Año.
+2. Abrir Mitología; revisar la línea de metro, estados, progreso y enlace a ficha.
+3. Abrir *Administrar libros y disponibilidad* y probar reordenar, modificar disponibilidad, agregar y quitar un libro de prueba; confirmar guardado tras recargar.
+4. Comprobar que la v238 muestra los seis itinerarios existentes sin duplicarlos.
+5. Comprobar Firebase y móvil antes de reemplazar definitivamente la versión estable.
+
+## Áreas protegidas
+
+No se modificaron los módulos de autenticación, núcleo de sincronización, inventario, exportador ni mapas. No hay migración de la estructura de itinerarios.

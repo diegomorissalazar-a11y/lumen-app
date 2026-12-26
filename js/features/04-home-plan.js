@@ -97,6 +97,8 @@ function saveDesafio() {
   closeModal('modal-desafio');
   showToast(`✓ Desafío ${targetYr}: ${meta} libros`);
   renderDesafioCard();
+  if (typeof renderItinerarios==='function') renderItinerarios();
+  if (typeof renderYear==='function' && typeof currentYear!=='undefined' && Number(currentYear)===targetYr) renderYear();
 }
 
 // ── Semana ISO Chile/Santiago: lunes→domingo ─────────────────────────
