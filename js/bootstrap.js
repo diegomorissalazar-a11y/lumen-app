@@ -1,7 +1,7 @@
-// LUMEN v238 — bootstrap modular
+// LUMEN v239 — bootstrap modular
 'use strict';
 
-const LUMEN_ASSET_VERSION = '238';
+const LUMEN_ASSET_VERSION = '239';
 const lumenVersionedPath = path => path + (path.includes('?') ? '&' : '?') + 'v=' + LUMEN_ASSET_VERSION;
 
 const LUMEN_HTML_MANIFEST = {
@@ -100,7 +100,7 @@ function loadScript(path) {
 async function bootLumen() {
   const bootStarted = performance.now();
   const phase = (name, ms, count) => window.__LUMEN_DIAGNOSTICS__.bootPhases.push({phase:name,ms:Math.round(ms),count});
-  window.__LUMEN_DIAGNOSTICS__ = {version:'238',bootStarted,resources:[],failures:[],bootPhases:[],moduleTimings:[],bootDurationMs:null};
+  window.__LUMEN_DIAGNOSTICS__ = {version:'239',bootStarted,resources:[],failures:[],bootPhases:[],moduleTimings:[],bootDurationMs:null};
   const status = document.getElementById('boot-status');
   try {
     const htmlStarted = performance.now();
@@ -130,7 +130,7 @@ async function bootLumen() {
     window.__LUMEN_DIAGNOSTICS__.bootDurationMs = Math.round(performance.now() - bootStarted);
     window.dispatchEvent(new Event('lumen:boot-complete'));
   } catch (err) {
-    console.error('[LUMEN v238] Error de arranque modular:',err);
+    console.error('[LUMEN v239] Error de arranque modular:',err);
     if (status) status.textContent='No se pudo iniciar LUMEN: '+String(err.message||err);
     window.__LUMEN_MODULAR_BOOT_ERROR__ = String(err.message||err);
     window.__LUMEN_DIAGNOSTICS__.failures.push(String(err.message||err));

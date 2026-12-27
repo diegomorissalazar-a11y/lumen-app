@@ -1,34 +1,53 @@
-# LUMEN v238 — Metas anuales y recorrido vertical tipo metro
+# LUMEN v239 — Respaldos seguros de normalización
 
-**Fecha:** 26-12-2026  
-**Base:** v237 — `LUMEN_v237_rediseño_itinerarios.zip`.
+**Fecha:** 27-12-2026  
+**Base:** v238 — `LUMEN_v238_metas_y_recorrido_metro.zip`.
 
-## Cambios
+## Cambios aplicados
 
-- **FIX-01:** botón *Configurar metas [año]* en el encabezado de Itinerarios. Abre el formulario existente de desafío lector con el año de la vista (admite futuro, p. ej. 2027). Conserva `lumen_desafios_v1` y utiliza la sincronización actual. Al guardar, refresca resumen de itinerarios y, si corresponde, Mi Año.
-- **FIX-02:** el detalle expandido presenta un recorrido vertical de estaciones, sin portadas, por libro; incluye título, autor, estado, páginas leídas/pendientes, barra de progreso y acceso a la ficha. El orden permanece modificable con flechas.
-- Los controles existentes de disponibilidad, agregar, quitar y trasladar están en **Administrar libros y disponibilidad**, que conserva su estado expandido tras reordenamientos y nuevas renderizaciones.
-- Se mantienen los colores y las tipografías LUMEN. No se introduce ninguna librería externa.
+- Las fusiones manuales de autores, editoriales e idiomas guardan el respaldo incremental previo en una base IndexedDB independiente: `lumen_safety_backups_v1` / `normalization`.
+- Los cambios de nombre canónico usan el mismo mecanismo de respaldo verificable.
+- La normalización canónica específica de editoriales (`mergePublisherNames`) también queda protegida por respaldo previo.
+- Si IndexedDB no está disponible o no permite escribir, LUMEN descarga un JSON del respaldo y cancela la operación sin modificar los datos.
+- Si falla la persistencia de biblioteca, inventario, mapas o catálogo después de crear el respaldo, la operación intenta revertir el estado local anterior.
+- Se incorpora **Respaldos y restauración** en Mapas → Normalizar nombres. Permite listar respaldos, exportar uno o todos, restaurar operaciones y migrar respaldos heredados de localStorage.
+- Los respaldos heredados se conservan hasta que el usuario migre y decida eliminar explícitamente la copia local; no se borran automáticamente.
+- La restauración reemplaza solo los registros capturados por la operación y conserva registros no afectados.
 
-## Publicación
+## Archivos modificados
 
-Subir a GitHub Pages los archivos de la aplicación desde la raíz del ZIP (`index.html`, `css/`, `js/`, `views/`, `assets/`, `manifest.json`). La carpeta `audits/` es documentación de desarrollo y no requiere publicarse.
+- `js/features/13-movies-normalization.js`
+- `views/screens/maps.html`
+- `js/bootstrap.js`
+- `index.html`
+- `manifest.json`
+- `README.md`
+- `audits/` (auditoría y pruebas v239)
 
-## Validación
+## Persistencia y alcance
 
-- Sintaxis revisada de 31 archivos JS con `node --check`.
-- Pruebas automatizadas de itinerarios existentes, arranque modular y dos fixes nuevas: ver `audits/`.
-- Los datos del usuario se conservan en el navegador/Firebase; no vienen incluidos en el ZIP.
-- No se ha realizado prueba manual real en Edge/Safari ni sincronización real de dos dispositivos. Verificar antes de dar la versión por aprobada.
+- Los respaldos nuevos quedan en IndexedDB del navegador/dispositivo donde se ejecuta la operación. No se sincronizan con Firebase; usar Exportar JSON para archivarlos o transferirlos.
+- Los datos bibliográficos continúan usando los mecanismos existentes de localStorage/Firebase.
+- No se modifica el esquema de libros, inventario, influencias ni mapas.
+- No se modifica autenticación, el núcleo de sincronización, itinerarios, metas lectoras ni estadísticas.
+- Los respaldos heredados de `lumen_manual_norm_backup_*` y `lumen_rename_backup_*` pueden exportarse y migrarse al nuevo gestor.
 
-## Pruebas manuales sugeridas
+## Validaciones
 
-1. Abrir Itinerarios, seleccionar 2027, pulsar *Configurar metas 2027*, guardar 30 libros y 10.950 páginas; verificar cabecera y Mi Año.
-2. Abrir Mitología; revisar la línea de metro, estados, progreso y enlace a ficha.
-3. Abrir *Administrar libros y disponibilidad* y probar reordenar, modificar disponibilidad, agregar y quitar un libro de prueba; confirmar guardado tras recargar.
-4. Comprobar que la v238 muestra los seis itinerarios existentes sin duplicarlos.
-5. Comprobar Firebase y móvil antes de reemplazar definitivamente la versión estable.
+- `node --check` para los 31 archivos JavaScript de la aplicación.
+- `audits/test_boot_v239.js`: arranque modular y caché v239.
+- `audits/test_itinerarios_v239.js`: regresión de itinerarios.
+- `audits/test_fixes_v239.js`: regresión de metas y recorrido.
+- `audits/test_normalization_backup_v239.js`: fusiones manuales de editoriales, autores e idiomas, fusión canónica editorial, renombrado, migración de respaldos heredados, restauración selectiva, preservación de registros no afectados, rollback ante fallo de persistencia y fallback JSON cuando IndexedDB falla.
 
-## Áreas protegidas
+## Pruebas manuales recomendadas
 
-No se modificaron los módulos de autenticación, núcleo de sincronización, inventario, exportador ni mapas. No hay migración de la estructura de itinerarios.
+1. En un perfil de prueba, abrir Mapas → Normalizar nombres → Editoriales.
+2. Fusionar dos nombres de prueba y verificar que aparece un respaldo en **Respaldos y restauración**.
+3. Exportar el respaldo individual y comprobar que el archivo JSON se descarga.
+4. Restaurar el respaldo y verificar que las fichas afectadas vuelven a su estado anterior.
+5. Probar Editar nombre canónico y luego restaurar.
+6. Si existen respaldos antiguos en localStorage, exportarlos, migrarlos a IndexedDB y solo entonces, si se desea, eliminar la copia local desde el gestor.
+7. Verificar sincronización real entre dispositivos después de una fusión de prueba.
+
+No ejecutar pruebas destructivas con nombres reales sin antes exportar un respaldo general de LUMEN.

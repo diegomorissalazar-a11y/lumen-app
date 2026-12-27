@@ -250,7 +250,11 @@
       </div>
       <div id="manual-norm-preview" style="font-size:12px;padding:12px;background:var(--cream2);"></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary btn-sm" onclick="applyManualNormMerge()">Revisar y fusionar</button><button class="btn btn-secondary btn-sm" onclick="editManualNormCanonicalName()">Editar nombre canónico</button></div>
-      <p style="font-size:11px;color:var(--ink3)">Cada operación genera respaldo local previo. No fusiona nombres automáticamente.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <button class="btn btn-secondary btn-sm" style="width:auto;" onclick="openNormalizationBackupManager()">Respaldos y restauración</button>
+        <span style="font-size:11px;color:var(--ink3)">Respaldos incrementales en IndexedDB · exportables a JSON</span>
+      </div>
+      <p style="font-size:11px;color:var(--ink3)">Cada fusión o cambio de nombre guarda y verifica un respaldo antes de modificar datos. No se fusionan nombres automáticamente.</p>
       </div>
     <!-- v213.4: dividir autorías sin multiplicar obras -->
     <div id="norm-sub-dividir" style="display:none;flex-direction:column;gap:10px;">
