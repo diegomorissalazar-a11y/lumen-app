@@ -826,7 +826,7 @@ function diagnoseEntry(entry) {
 let _saveDebounceTimer = null;
 function saveDBLegacyV1() {
   normalizeAllBookReading(db.entries || [], { repairBasic:true, source:'saveDB' });
-  safeLocalSetItem(DB_KEY, JSON.stringify(lightweightLocalDB(db)), {prune:true});
+  persistDBLocal();
   if (currentUser) {
     clearTimeout(_saveDebounceTimer);
     _saveDebounceTimer = setTimeout(() => {
@@ -923,7 +923,7 @@ async function pullAndMergeLegacyV1(uid, silent) {
       // Restaurar imágenes base64 locales que no van a Firestore
       restoreLocalImages(merged);
       db.entries = merged;
-      safeLocalSetItem(DB_KEY, JSON.stringify(lightweightLocalDB(db)), {prune:true});
+      persistDBLocal();
       if(remote.inventoryTombstones&&typeof mergeInventoryTombstones==='function')mergeInventoryTombstones(remote.inventoryTombstones);
       if (remote.inventory) {
         safeLocalSetItem(INVENTORY_KEY, JSON.stringify(mergeInventory(loadInventory(), remote.inventory)));
@@ -1024,7 +1024,7 @@ function subscribeToFirestoreLegacyV1(uid) {
     const merged = mergeEntries(db.entries, remote.entries || []);
     restoreLocalImages(merged);  // recuperar imágenes base64 locales
     db.entries = merged;
-    safeLocalSetItem(DB_KEY, JSON.stringify(lightweightLocalDB(db)), {prune:true});
+    persistDBLocal();
     if(remote.inventoryTombstones&&typeof mergeInventoryTombstones==='function')mergeInventoryTombstones(remote.inventoryTombstones);
     if (remote.inventory) {
       safeLocalSetItem(INVENTORY_KEY, JSON.stringify(mergeInventory(loadInventory(), remote.inventory)));

@@ -127,7 +127,7 @@ function pruneTransientLocalBackups() {
     if (k && patterns.some(rx => rx.test(k))) doomed.push(k);
   }
   doomed.forEach(k => { try { localStorage.removeItem(k); } catch (_) {} });
-  if (doomed.length) console.info('[LUMEN v184] backups locales transitorios limpiados:', doomed.length);
+  if (doomed.length) console.info('[LUMEN v240] backups locales transitorios limpiados:', doomed.length);
   return doomed.length;
 }
 
@@ -137,57 +137,70 @@ function safeLocalSetItem(key, value, opts={}) {
     return true;
   } catch (err) {
     if (!isQuotaExceeded(err)) {
-      console.error('[LUMEN v184] localStorage error:', key, err);
+      console.error('[LUMEN v240] localStorage error:', key, err);
       return false;
     }
-    console.warn('[LUMEN v184] Cuota local excedida en', key);
+    console.warn('[LUMEN v240] Cuota local excedida en', key);
     if (opts.prune !== false) pruneTransientLocalBackups();
     try { localStorage.setItem(key, value); return true; }
-    catch (err2) { console.warn('[LUMEN v184] Reintento local falló:', key, err2); return false; }
+    catch (err2) { console.warn('[LUMEN v240] Reintento local falló:', key, err2); return false; }
   }
 }
 
-function persistDBLocal() {
-  // v177: persistencia local deliberadamente liviana y no bloqueante.
-  if (typeof normalizeLocalCoverRefs === 'function') normalizeLocalCoverRefs(db.entries || []);
-  // Las normalizaciones masivas NO pertenecen al click de Guardar.
-  try {
-    // Las imágenes base64 se guardan aparte en IndexedDB sin bloquear la acción.
-    stashLocalImages(db.entries || []).catch(err => console.warn('[LUMEN v184] asset IDB:', err));
-
-    // Guardar siempre el snapshot liviano: evita intentar primero una copia enorme
-    // que en Safari/iOS dispara QuotaExceededError y corta la UX.
-    const light = JSON.stringify(lightweightLocalDB(db));
-    if (safeLocalSetItem(DB_KEY, light, {prune:true})) {
-      return { ok:true, compact:true };
+// v240 — escritura serializada del snapshot principal en IndexedDB.
+let _lumenPrimaryWriteQueue = Promise.resolve();
+function enqueueLumenPrimaryWrite(raw){
+  const task=_lumenPrimaryWriteQueue.then(async()=>{
+    if(typeof writeLumenPrimarySnapshot!=='function')throw new Error('Almacenamiento principal IndexedDB no inicializado.');
+    await writeLumenPrimarySnapshot(raw);
+    const verified=await readLumenPrimarySnapshot();
+    if(!verified||verified.raw!==raw)throw new Error('La biblioteca guardada no pudo verificarse en IndexedDB.');
+    window.__LUMEN_PRIMARY_DB_RAW__=raw;
+    window.__LUMEN_PRIMARY_STORAGE_MODE__='indexeddb';
+    return true;
+  });
+  _lumenPrimaryWriteQueue=task.catch(()=>{});
+  return task;
+}
+function persistDBLocal(){
+  try{
+    if(typeof normalizeLocalCoverRefs==='function')normalizeLocalCoverRefs(db.entries||[]);
+    const assetsPromise=stashLocalImages(db.entries||[]).catch(err=>{console.warn('[LUMEN v240] Recursos gráficos pendientes:',err);return 0;});
+    const light=JSON.stringify(lightweightLocalDB(db));
+    if(typeof writeLumenPrimarySnapshot==='function'&&window.__LUMEN_PRIMARY_STORAGE_MODE__!=='legacy-fallback'){
+      window.__LUMEN_PRIMARY_DB_RAW__=light;
+      const promise=assetsPromise.then(()=>enqueueLumenPrimaryWrite(light));
+      promise.catch(err=>{console.error('[LUMEN v240] No se pudo persistir la biblioteca en IndexedDB:',err);showToast('⚠ No se pudo guardar la biblioteca localmente. No cierres la pestaña hasta exportar un respaldo.',6000);});
+      return {ok:true,queued:true,promise};
     }
-
-    console.error('[LUMEN v184] No fue posible persistir el snapshot local liviano.');
-    return { ok:false, compact:true };
-  } catch (err) {
-    console.error('[LUMEN v184] persistDBLocal:', err);
-    return { ok:false, compact:true, error:err };
-  }
+    // Fallback explícito para navegadores sin IndexedDB. No se declara éxito si localStorage está lleno.
+    const ok=safeLocalSetItem(DB_KEY,light,{prune:true});
+    return {ok,compact:true,error:ok?null:new Error('IndexedDB no disponible y la cuota de almacenamiento local está agotada.')};
+  }catch(err){console.error('[LUMEN v240] persistDBLocal:',err);return {ok:false,error:err};}
+}
+async function saveDBDurable(){
+  const result=persistDBLocal();
+  if(!result?.ok)return false;
+  if(result.promise){await result.promise;return true;}
+  return result.ok===true;
 }
 
-async function compactLocalDBOnStartup() {
-  try {
-    const hasBase64 = (db.entries || []).some(e => Object.values(e || {}).some(v => isBase64Image(v)));
-    if (!hasBase64) { await hydrateLocalImagesFromIDB(); return; }
-    await stashLocalImages(db.entries || []);
-    const light = JSON.stringify(lightweightLocalDB(db));
-    try { localStorage.setItem(DB_KEY, light); }
-    catch (err) {
-      if (isQuotaExceeded(err)) {
-        pruneTransientLocalBackups();
-        try { localStorage.removeItem(DB_KEY); } catch (_) {}
-        localStorage.setItem(DB_KEY, light);
-      } else throw err;
+async function compactLocalDBOnStartup(){
+  try{
+    const hasBase64=(db.entries||[]).some(e=>Object.values(e||{}).some(v=>isBase64Image(v)));
+    if(hasBase64)await stashLocalImages(db.entries||[]);
+    const saved=await saveDBDurable();
+    if(!saved)throw new Error('No se pudo verificar el guardado de la biblioteca.');
+    // La copia local heredada solo se elimina cuando el snapshot IndexedDB quedó verificado.
+    if(window.__LUMEN_PRIMARY_STORAGE_MODE__==='indexeddb'){
+      const verified=await readLumenPrimarySnapshot();
+      if(verified?.raw===window.__LUMEN_PRIMARY_DB_RAW__)try{localStorage.removeItem(DB_KEY);}catch(_){}
     }
-    console.info('[LUMEN v184] Migración local inicial completada.');
-  } catch (err) {
-    console.warn('[LUMEN v184] Migración local inicial no completada:', err);
-  }
+    await hydrateLocalImagesFromIDB();
+    if(window.__LUMEN_PRIMARY_STORAGE_MODE__==='indexeddb')console.info('[LUMEN v240] Persistencia principal IndexedDB verificada.');
+    else console.warn('[LUMEN v240] Persistencia en modo localStorage de compatibilidad.');
+    return true;
+  }catch(err){console.warn('[LUMEN v240] Compactación/migración local no completada:',err);return false;}
 }
 
 async function syncToFirestore() {
@@ -197,11 +210,11 @@ async function syncToFirestore() {
     const result = await writeCloudV162(currentUser.uid);
     setSyncStatus('ok');
     setLastSync();
-    console.info('[LUMEN v184] Sync V2 OK', result);
+    console.info('[LUMEN v240] Sync V2 OK', result);
     return result;
   } catch(e) {
     setSyncStatus('offline');
-    console.error('[LUMEN v184] Sync V2 error:', e.code || '', e.message, e);
+    console.error('[LUMEN v240] Sync V2 error:', e.code || '', e.message, e);
     throw e;
   }
 }
@@ -215,7 +228,7 @@ function queueCloudSyncV178(delay=900) {
       await syncToFirestore();
     } catch (e) {
       // La nube nunca bloquea una acción local ya aceptada.
-      console.warn('[LUMEN v184] sync pendiente:', e?.message || e);
+      console.warn('[LUMEN v240] sync pendiente:', e?.message || e);
       showToast(`⚠ Cambio local guardado; nube pendiente${e?.message ? ': '+e.message : ''}`, 4200);
     }
   }, delay);
@@ -229,7 +242,7 @@ function saveDB() {
     localResult = persistDBLocal();
   } catch (err) {
     // Último cortafuego: ningún error de persistencia debe matar el onclick.
-    console.error('[LUMEN v184] saveDB:', err);
+    console.error('[LUMEN v240] saveDB:', err);
     localResult = {ok:false, error:err};
   }
 
@@ -248,14 +261,14 @@ function lumenSafeAction(label, action, opts={}) {
     const result = action();
     if (result && typeof result.then === 'function') {
       return result.catch(err => {
-        console.error(`[LUMEN v184] ${label}:`, err);
+        console.error(`[LUMEN v240] ${label}:`, err);
         showToast(`⚠ ${label}: ${err?.message || 'error inesperado'}`, 4800);
         return false;
       });
     }
     return result;
   } catch (err) {
-    console.error(`[LUMEN v184] ${label}:`, err);
+    console.error(`[LUMEN v240] ${label}:`, err);
     showToast(`⚠ ${label}: ${err?.message || 'error inesperado'}`, 4800);
     return false;
   }
@@ -275,7 +288,7 @@ async function manualSaveToCloud() {
   } catch(e) {
     setSyncStatus('offline');
     showToast(`⚠ Error al guardar: ${e.message}`, 5000);
-    console.error('[LUMEN v184] manualSave error:', e);
+    console.error('[LUMEN v240] manualSave error:', e);
   }
 }
 
@@ -292,7 +305,7 @@ async function pullAndMerge(uid, silent) {
     // v201: el snapshot local guarda placeholders; rehidratar desde IndexedDB
     // antes de renderizar evita que una sincronización haga desaparecer la portada.
     if (typeof hydrateLocalImagesFromIDB === 'function') await hydrateLocalImagesFromIDB();
-    safeLocalSetItem(DB_KEY, JSON.stringify(lightweightLocalDB(db)), {prune:true});
+    persistDBLocal();
     applyRemoteModulesV162(remote);
     setLastSync();
     setSyncStatus('ok');
@@ -300,7 +313,7 @@ async function pullAndMerge(uid, silent) {
     renderHome();
   } catch(e) {
     setSyncStatus('offline');
-    console.error('[LUMEN v184] pull error:', e);
+    console.error('[LUMEN v240] pull error:', e);
     if (!silent) showToast(`⚠ Error al cargar: ${e.message}`, 4500);
   }
 }
@@ -331,17 +344,17 @@ function subscribeToFirestore(uid) {
       restoreLocalImages(merged);
       db.entries = merged;
       if (typeof hydrateLocalImagesFromIDB === 'function') await hydrateLocalImagesFromIDB();
-      safeLocalSetItem(DB_KEY, JSON.stringify(lightweightLocalDB(db)), {prune:true});
+      persistDBLocal();
       applyRemoteModulesV162(remote);
       setLastSync();
       setSyncStatus('ok');
       renderHome();
     } catch(e) {
-      console.warn('[LUMEN v184] snapshot error:', e.message);
+      console.warn('[LUMEN v240] snapshot error:', e.message);
     }
   }, e => {
     setSyncStatus('offline');
-    console.warn('[LUMEN v184] listener error:', e.message);
+    console.warn('[LUMEN v240] listener error:', e.message);
   });
 }
 
@@ -355,18 +368,20 @@ window.lumenSyncDiagnostico = function() {
     bloquesKB:chunks.map(c => Math.round(lumenUtf8Bytes({entries:c})/1024)),
     modulosKB:Math.round(lumenUtf8Bytes(modules)/1024),
     localStorageKB:Math.round(lumenUtf8Bytes(localStorage.getItem(DB_KEY)||'')/1024),
+    primaryStorage:window.__LUMEN_PRIMARY_STORAGE_MODE__||'unknown',
+    primaryStorageBytes:Math.round(lumenUtf8Bytes(window.__LUMEN_PRIMARY_DB_RAW__||'')),
     usuario:currentUser ? currentUser.uid : null
   };
   console.table(report);
-  console.info('[LUMEN v184] Diagnóstico completo', report);
+  console.info('[LUMEN v240] Diagnóstico completo', report);
   return report;
 };
 
 
 // v177 — diagnóstico global de acciones: deja trazabilidad de excepciones de clicks sin romper la app.
 window.addEventListener('error', function(ev){
-  if (ev?.error) console.error('[LUMEN v184] error global de UI:', ev.error);
+  if (ev?.error) console.error('[LUMEN v240] error global de UI:', ev.error);
 });
 window.addEventListener('unhandledrejection', function(ev){
-  console.error('[LUMEN v184] promesa no controlada:', ev.reason);
+  console.error('[LUMEN v240] promesa no controlada:', ev.reason);
 });

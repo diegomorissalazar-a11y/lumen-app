@@ -35,7 +35,7 @@ let isSyncing = false;
 
 function loadDB() {
   try {
-    const r = localStorage.getItem(DB_KEY);
+    const r = (typeof window.__LUMEN_PRIMARY_DB_RAW__ === 'string' && window.__LUMEN_PRIMARY_DB_RAW__) ? window.__LUMEN_PRIMARY_DB_RAW__ : localStorage.getItem(DB_KEY);
     if (!r) return { entries: [] };
     const parsed = JSON.parse(r);
     (parsed.entries || []).forEach(e => {

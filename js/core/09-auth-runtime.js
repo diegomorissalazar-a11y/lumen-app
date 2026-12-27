@@ -314,7 +314,7 @@ async function manualLoadFromCloudLegacyV1() {
       const now = Date.now();
       merged.forEach(e => { if (!e._updatedAt) e._updatedAt = now; });
       db.entries = merged;
-      safeLocalSetItem(DB_KEY, JSON.stringify(lightweightLocalDB(db)), {prune:true});
+      persistDBLocal();
       setLastSync();
       setSyncStatus('ok');
       await syncToFirestore();

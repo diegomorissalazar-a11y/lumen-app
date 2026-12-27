@@ -751,17 +751,17 @@ function mergePublisherNames(sourceName,targetName) {
       if(!safeLocalSetItem(CANONICAL_ENTITIES_KEY,catalogRaw,{prune:true})||localStorage.getItem(CANONICAL_ENTITIES_KEY)!==catalogRaw)throw new Error('No se pudo guardar el catálogo canónico.');
       if(!safeLocalSetItem(INVENTORY_KEY,invRaw,{prune:true})||localStorage.getItem(INVENTORY_KEY)!==invRaw)throw new Error('No se pudo guardar el inventario.');
       if(touchedRelations.length&&(!safeLocalSetItem(MAPAS_KEY,mapsRaw,{prune:true})||localStorage.getItem(MAPAS_KEY)!==mapsRaw))throw new Error('No se pudo guardar el mapa.');
-      if(!saveDB())throw new Error('No se pudo guardar la biblioteca localmente.');
+      if(!await saveDBDurable())throw new Error('No se pudo guardar la biblioteca en IndexedDB.');
       backup.status='completed';backup.completedAt=new Date().toISOString();backup.changedReferences=changed;await updateLumenNormBackup(backup);
       showToast(`✓ ${changed} libros normalizados como ${dst.nombreCanonico} · respaldo seguro en IndexedDB`);
       runPublisherNormalization();if(typeof renderInventory==='function'&&libFilter==='inventario')renderInventory();
     }catch(err){
       db.entries=oldEntries;mapas=oldMaps;restoreLocalStorageRaw(INVENTORY_KEY,oldInvRaw);restoreLocalStorageRaw(MAPAS_KEY,oldMapsRaw);restoreLocalStorageRaw(CANONICAL_ENTITIES_KEY,oldCanonicalRaw);
-      try{saveDB();}catch(_){ }
+      try{await saveDBDurable();}catch(rollbackErr){console.error('[LUMEN v240] No se pudo persistir rollback de biblioteca:',rollbackErr);}
       backup.status='operation_failed';backup.failure=String(err?.message||err);await updateLumenNormBackup(backup).catch(()=>{});
-      console.error('[LUMEN v239] Normalización editorial cancelada:',err);showToast('No se completó la fusión editorial. Se conservó el respaldo: '+err.message);
+      console.error('[LUMEN v240] Normalización editorial cancelada:',err);showToast('No se completó la fusión editorial. Se conservó el respaldo: '+err.message);
     }
-  })().catch(err=>{console.error('[LUMEN v239] Editoriales:',err);showToast('No se pudo completar la fusión: '+err.message);});
+  })().catch(err=>{console.error('[LUMEN v240] Editoriales:',err);showToast('No se pudo completar la fusión: '+err.message);});
 }
 function discardPublisherPair(a,b) {
   const list=publisherNormBlacklist(), key=publisherPairKey(a,b); if(!list.includes(key)) list.push(key); savePublisherNormBlacklist(list); runPublisherNormalization();
@@ -936,7 +936,7 @@ function guardarElencoEditor() {
     db.entries[dbIdx].elenco     = lineas;
     db.entries[dbIdx]._updatedAt = Date.now();
     // Guardar en localStorage inmediatamente
-    safeLocalSetItem(DB_KEY, JSON.stringify(lightweightLocalDB(db)), {prune:true});
+    persistDBLocal();
     // Sync a Firestore con debounce largo para no saturar
     if (currentUser) {
       clearTimeout(_saveDebounceTimer);
@@ -1502,7 +1502,7 @@ function downloadLumenNormalizationJSON(data,filename){
   try{
     const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
     a.href=url;a.download=filename||'lumen_respaldo_normalizacion.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);return true;
-  }catch(err){console.error('[LUMEN v239] Exportación de respaldo:',err);showToast('No se pudo preparar el JSON de respaldo.');return false;}
+  }catch(err){console.error('[LUMEN v240] Exportación de respaldo:',err);showToast('No se pudo preparar el JSON de respaldo.');return false;}
 }
 function lumenNormRecordFromSnapshots(operation,kind,from,to,snapshots){
   const counts={entries:snapshots.entries?.length||0,inventory:snapshots.inventory?.length||0,relations:snapshots.relations?.length||0};
@@ -1524,14 +1524,14 @@ function lumenNormCanonicalSnapshots(catalog,ids,bucketName='authors'){
 async function persistNormalizationBackupOrOfferDownload(record){
   try{await putLumenNormBackup(record);return true;}
   catch(err){
-    console.error('[LUMEN v239] IndexedDB no pudo guardar el respaldo:',err);
+    console.error('[LUMEN v240] IndexedDB no pudo guardar el respaldo:',err);
     const downloaded=downloadLumenNormalizationJSON(record,'LUMEN_respaldo_previo_'+record.operation+'_'+record.entityType+'.json');
     showToast(downloaded?'No se modificaron datos. Se descargó el respaldo JSON; IndexedDB no pudo guardarlo.':'No se modificaron datos. IndexedDB falló y tampoco se pudo descargar el respaldo.');
     return false;
   }
 }
 function restoreLocalStorageRaw(key,raw){
-  try{if(raw===null||raw===undefined)localStorage.removeItem(key);else localStorage.setItem(key,raw);return true;}catch(err){console.error('[LUMEN v239] No se pudo restaurar localStorage:',key,err);return false;}
+  try{if(raw===null||raw===undefined)localStorage.removeItem(key);else localStorage.setItem(key,raw);return true;}catch(err){console.error('[LUMEN v240] No se pudo restaurar localStorage:',key,err);return false;}
 }
 function normalizationLegacyBackupItems(){
   const out=[];
@@ -1724,17 +1724,17 @@ async function restoreLumenNormBackup(id){
     if((snap.relations||[]).length||(snap.unscopedRelations||[]).length){const ok=safeLocalSetItem(MAPAS_KEY,mapsRaw,{prune:true})&&localStorage.getItem(MAPAS_KEY)===mapsRaw;if(!ok)throw new Error('No se pudo guardar el mapa restaurado.');mapas=nextMaps;}
     if((snap.canonical||[]).length||snap.languageAliases){const ok=safeLocalSetItem(CANONICAL_ENTITIES_KEY,canonicalRaw,{prune:true})&&localStorage.getItem(CANONICAL_ENTITIES_KEY)===canonicalRaw;if(!ok)throw new Error('No se pudo guardar el catálogo canónico restaurado.');}
     db.entries=nextEntries;
-    if(!saveDB())throw new Error('No se pudo guardar la biblioteca restaurada.');
+    if(!await saveDBDurable())throw new Error('No se pudo guardar la biblioteca restaurada en IndexedDB.');
     record.lastRestoredAt=new Date().toISOString();record.status='restored_once';await updateLumenNormBackup(record);
-    try{setManualNormType(_manualNormType);}catch(uiErr){console.warn('[LUMEN v239] No se pudo refrescar el selector de normalización:',uiErr);}
-    try{if(typeof renderMapaInfluencias==='function'&&record.entityType==='autores')renderMapaInfluencias();if(typeof renderInventory==='function')renderInventory();}catch(uiErr){console.warn('[LUMEN v239] Restauración guardada; refresco visual pendiente:',uiErr);}
+    try{setManualNormType(_manualNormType);}catch(uiErr){console.warn('[LUMEN v240] No se pudo refrescar el selector de normalización:',uiErr);}
+    try{if(typeof renderMapaInfluencias==='function'&&record.entityType==='autores')renderMapaInfluencias();if(typeof renderInventory==='function')renderInventory();}catch(uiErr){console.warn('[LUMEN v240] Restauración guardada; refresco visual pendiente:',uiErr);}
     showToast('✓ Respaldo restaurado. Se conservaron los registros no afectados.');
-    try{await renderLumenNormBackupManager();}catch(uiErr){console.warn('[LUMEN v239] No se pudo refrescar el gestor de respaldos:',uiErr);}
+    try{await renderLumenNormBackupManager();}catch(uiErr){console.warn('[LUMEN v240] No se pudo refrescar el gestor de respaldos:',uiErr);}
   }catch(err){
     db.entries=oldEntries;mapas=oldMaps;
     restoreLocalStorageRaw(INVENTORY_KEY,oldInvRaw);restoreLocalStorageRaw(MAPAS_KEY,oldMapRaw);restoreLocalStorageRaw(CANONICAL_ENTITIES_KEY,oldCanonicalRaw);
-    try{saveDB();}catch(_){ }
-    console.error('[LUMEN v239] Restauración fallida:',err);
+    try{await saveDBDurable();}catch(rollbackErr){console.error('[LUMEN v240] No se pudo persistir rollback de biblioteca:',rollbackErr);}
+    console.error('[LUMEN v240] Restauración fallida:',err);
     showToast('No se completó la restauración: '+err.message+'. Se intentó conservar el estado previo.');
   }
 }
@@ -1799,7 +1799,7 @@ function applyManualNormMerge(){
           for(const rel of [...(mapas?.influencias||[]),...(mapas?.rutas||[])])for(const k of ['fuente_autor_id','destino_autor_id'])if(rel[k]===srcId){rel[k]=dstId;changed++;}
           const bucket=canonicalAfter.authors||{};
           if(bucket[srcId]){const target=bucket[dstId]||{id:dstId,nombreCanonico:to,aliases:[]};target.aliases=[...new Set([...(target.aliases||[]),from,...(bucket[srcId].aliases||[])])];bucket[dstId]=target;delete bucket[srcId];canonicalAfter.authors=bucket;}
-        }else if(idsFrom.length>1||idsTo.length>1)console.warn('[LUMEN v239] IDs de autor ambiguos; no se fusionaron:',from,to);
+        }else if(idsFrom.length>1||idsTo.length>1)console.warn('[LUMEN v240] IDs de autor ambiguos; no se fusionaron:',from,to);
         const bucket=canonicalAfter.authors||{};
         const src=Object.values(bucket).find(e=>e&&canonicalText(e.nombreCanonico)===canonicalText(from));
         let dst=Object.values(bucket).find(e=>e&&canonicalText(e.nombreCanonico)===canonicalText(to));
@@ -1816,20 +1816,20 @@ function applyManualNormMerge(){
       if(type!=='idiomas'&&(!safeLocalSetItem(INVENTORY_KEY,inventoryRaw,{prune:true})||localStorage.getItem(INVENTORY_KEY)!==inventoryRaw))throw new Error('No se pudo guardar el inventario.');
       if(canonicalAfter){const raw=JSON.stringify(canonicalAfter);if(!safeLocalSetItem(CANONICAL_ENTITIES_KEY,raw,{prune:true})||localStorage.getItem(CANONICAL_ENTITIES_KEY)!==raw)throw new Error('No se pudo guardar el catálogo canónico.');}
       if(type==='autores'){const raw=JSON.stringify(mapas);if(!safeLocalSetItem(MAPAS_KEY,raw,{prune:true})||localStorage.getItem(MAPAS_KEY)!==raw)throw new Error('No se pudo guardar el mapa de influencias.');}
-      if(!saveDB())throw new Error('No se pudo persistir la biblioteca localmente.');
+      if(!await saveDBDurable())throw new Error('No se pudo persistir la biblioteca en IndexedDB.');
       backup.status='completed';backup.completedAt=new Date().toISOString();backup.changedReferences=changed;await updateLumenNormBackup(backup);
     }catch(err){
       db.entries=oldEntries;mapas=oldMaps;
       restoreLocalStorageRaw(INVENTORY_KEY,oldInventoryRaw);restoreLocalStorageRaw(MAPAS_KEY,oldMapsRaw);restoreLocalStorageRaw(CANONICAL_ENTITIES_KEY,oldCanonicalRaw);
-      try{saveDB();}catch(_){ }
+      try{await saveDBDurable();}catch(rollbackErr){console.error('[LUMEN v240] No se pudo persistir rollback de biblioteca:',rollbackErr);}
       backup.status='operation_failed';backup.failure=String(err?.message||err);await updateLumenNormBackup(backup).catch(()=>{});
-      console.error('[LUMEN v239] Merge cancelado y estado previo restaurado:',err);showToast('La fusión no se completó. Se conservó el respaldo en IndexedDB: '+err.message);return;
+      console.error('[LUMEN v240] Merge cancelado y estado previo restaurado:',err);showToast('La fusión no se completó. Se conservó el respaldo en IndexedDB: '+err.message);return;
     }
     setManualNormType(type);
     if(typeof renderMapaInfluencias==='function'&&type==='autores')renderMapaInfluencias();
     if(typeof renderInventory==='function')renderInventory();
     showToast(`✓ ${changed} referencias actualizadas · respaldo seguro en IndexedDB`);
-  })().catch(err=>{console.error('[LUMEN v239] Merge:',err);showToast('No se pudo completar la operación: '+err.message);});
+  })().catch(err=>{console.error('[LUMEN v240] Merge:',err);showToast('No se pudo completar la operación: '+err.message);});
 }
 
 // v239 — editar un nombre canónico con respaldo verificable fuera de localStorage.
@@ -1871,16 +1871,16 @@ function editManualNormCanonicalName(){
       }
       if(kind!=='idiomas'){const raw=JSON.stringify(inv);if(!safeLocalSetItem(INVENTORY_KEY,raw,{prune:true})||localStorage.getItem(INVENTORY_KEY)!==raw)throw new Error('No se pudo guardar el inventario.');}
       if(kind==='autores'){const raw=JSON.stringify(mapas);if(!safeLocalSetItem(MAPAS_KEY,raw,{prune:true})||localStorage.getItem(MAPAS_KEY)!==raw)throw new Error('No se pudo guardar el mapa de influencias.');}
-      if(!saveDB())throw new Error('No se pudo guardar la biblioteca localmente.');
+      if(!await saveDBDurable())throw new Error('No se pudo guardar la biblioteca en IndexedDB.');
       backup.status='completed';backup.completedAt=new Date().toISOString();backup.changedReferences=touchedEntries.length+touchedInventory.length+touchedRelations.length;await updateLumenNormBackup(backup);
     }catch(err){
       db.entries=oldEntries;mapas=oldMaps;restoreLocalStorageRaw(INVENTORY_KEY,oldInventoryRaw);restoreLocalStorageRaw(MAPAS_KEY,oldMapsRaw);restoreLocalStorageRaw(CANONICAL_ENTITIES_KEY,oldCanonicalRaw);
-      try{saveDB();}catch(_){ }
+      try{await saveDBDurable();}catch(rollbackErr){console.error('[LUMEN v240] No se pudo persistir rollback de biblioteca:',rollbackErr);}
       backup.status='operation_failed';backup.failure=String(err?.message||err);await updateLumenNormBackup(backup).catch(()=>{});
-      console.error('[LUMEN v239] Renombrado cancelado y estado previo restaurado:',err);showToast('El cambio de nombre no se completó. Se conservó el respaldo en IndexedDB: '+err.message);return;
+      console.error('[LUMEN v240] Renombrado cancelado y estado previo restaurado:',err);showToast('El cambio de nombre no se completó. Se conservó el respaldo en IndexedDB: '+err.message);return;
     }
     setManualNormType(kind);showToast('✓ Nombre canónico actualizado; respaldo seguro en IndexedDB.');
-  })().catch(err=>{console.error('[LUMEN v239] Renombrado:',err);showToast('No se pudo completar el cambio: '+err.message);});
+  })().catch(err=>{console.error('[LUMEN v240] Renombrado:',err);showToast('No se pudo completar el cambio: '+err.message);});
 }
 
 // v214.2: Dividir autores es una vista interna de Normalizar nombres.

@@ -1,53 +1,71 @@
-# LUMEN v239 — Respaldos seguros de normalización
+# LUMEN v240 — Persistencia principal en IndexedDB
 
 **Fecha:** 27-12-2026  
-**Base:** v238 — `LUMEN_v238_metas_y_recorrido_metro.zip`.
+**Base:** v239 — `LUMEN_v239_respaldos_normalizacion.zip`.
 
-## Cambios aplicados
+## Problema corregido
 
-- Las fusiones manuales de autores, editoriales e idiomas guardan el respaldo incremental previo en una base IndexedDB independiente: `lumen_safety_backups_v1` / `normalization`.
-- Los cambios de nombre canónico usan el mismo mecanismo de respaldo verificable.
-- La normalización canónica específica de editoriales (`mergePublisherNames`) también queda protegida por respaldo previo.
-- Si IndexedDB no está disponible o no permite escribir, LUMEN descarga un JSON del respaldo y cancela la operación sin modificar los datos.
-- Si falla la persistencia de biblioteca, inventario, mapas o catálogo después de crear el respaldo, la operación intenta revertir el estado local anterior.
-- Se incorpora **Respaldos y restauración** en Mapas → Normalizar nombres. Permite listar respaldos, exportar uno o todos, restaurar operaciones y migrar respaldos heredados de localStorage.
-- Los respaldos heredados se conservan hasta que el usuario migre y decida eliminar explícitamente la copia local; no se borran automáticamente.
-- La restauración reemplaza solo los registros capturados por la operación y conserva registros no afectados.
+La v239 almacenaba los respaldos incrementales de normalización en IndexedDB, pero seguía guardando la biblioteca completa en `localStorage` bajo `lumen_db_v1`. Cuando esa clave alcanzaba la cuota del navegador, la fusión quedaba cancelada aunque el respaldo se hubiera creado correctamente.
+
+## Cambios de v240
+
+- La biblioteca principal pasa a `lumen_primary_storage_v1` / `snapshots` en IndexedDB.
+- Antes de cargar los módulos de LUMEN, el arranque busca el snapshot principal.
+- Si no existe, migra `lumen_db_v1` desde localStorage, verifica la escritura mediante lectura de retorno y solo entonces elimina la clave antigua para liberar cuota.
+- Si existen simultáneamente un snapshot IndexedDB y una copia local heredada, reconcilia registros por ID y `_updatedAt`, conserva registros heredados sin ID y verifica el resultado antes de retirar la copia local.
+- Los guardados ordinarios se serializan en una cola de escrituras IndexedDB.
+- `saveDBDurable()` espera la escritura y su verificación; las fusiones, renombrados y restauraciones de normalización utilizan esta ruta antes de declararse completados.
+- Los recursos gráficos se guardan en su almacén IndexedDB existente antes de finalizar la escritura del snapshot.
+- Si IndexedDB no está disponible, se conserva un modo de compatibilidad con localStorage; si la cuota también está agotada, el guardado informa el fallo y las operaciones críticas se cancelan.
+- El mecanismo de respaldos de normalización de v239 se conserva.
 
 ## Archivos modificados
 
-- `js/features/13-movies-normalization.js`
-- `views/screens/maps.html`
-- `js/bootstrap.js`
-- `index.html`
-- `manifest.json`
-- `README.md`
-- `audits/` (auditoría y pruebas v239)
+- `js/bootstrap.js`: apertura, migración, reconciliación y verificación del almacenamiento principal antes del arranque modular.
+- `js/core/01-firebase-data.js`: lectura inicial desde el snapshot precargado.
+- `js/core/18-local-persistence-actions.js`: escritura serializada y durable en IndexedDB, compactación y diagnóstico.
+- `js/core/02-canonical-history-sync.js`: rutas de sincronización local redirigidas al nuevo almacenamiento.
+- `js/core/09-auth-runtime.js`: rutas de autenticación/sincronización redirigidas al nuevo almacenamiento.
+- `js/features/13-movies-normalization.js`: fusiones, cambios de nombre y restauraciones esperan persistencia durable.
+- `index.html`, `manifest.json`: versión y caché v240.
 
-## Persistencia y alcance
+## Auditoría v239 → v240
 
-- Los respaldos nuevos quedan en IndexedDB del navegador/dispositivo donde se ejecuta la operación. No se sincronizan con Firebase; usar Exportar JSON para archivarlos o transferirlos.
-- Los datos bibliográficos continúan usando los mecanismos existentes de localStorage/Firebase.
-- No se modifica el esquema de libros, inventario, influencias ni mapas.
-- No se modifica autenticación, el núcleo de sincronización, itinerarios, metas lectoras ni estadísticas.
-- Los respaldos heredados de `lumen_manual_norm_backup_*` y `lumen_rename_backup_*` pueden exportarse y migrarse al nuevo gestor.
+| Control | v239 | v240 | Variación |
+|---|---:|---:|---:|
+| Funciones nominales | 1.046 | 1.053 | +7 |
+| Declaraciones simples de variables | 4.094 | 4.127 | +33 |
+| Archivos JavaScript | 31 | 31 | 0 |
+| Funciones nominales eliminadas | — | 0 | Ninguna |
 
-## Validaciones
+Criterio idéntico a la auditoría anterior: `function nombre(...)` y declaraciones `let/const/var nombre`, sobre los 31 archivos de `js/`. No incluye pruebas de `audits/`, no cuenta exhaustivamente funciones arrow y no sustituye pruebas funcionales.
 
-- `node --check` para los 31 archivos JavaScript de la aplicación.
-- `audits/test_boot_v239.js`: arranque modular y caché v239.
-- `audits/test_itinerarios_v239.js`: regresión de itinerarios.
-- `audits/test_fixes_v239.js`: regresión de metas y recorrido.
-- `audits/test_normalization_backup_v239.js`: fusiones manuales de editoriales, autores e idiomas, fusión canónica editorial, renombrado, migración de respaldos heredados, restauración selectiva, preservación de registros no afectados, rollback ante fallo de persistencia y fallback JSON cuando IndexedDB falla.
+## Pruebas ejecutadas
 
-## Pruebas manuales recomendadas
+- `node --check` en los 31 archivos JavaScript: PASS.
+- `audits/test_boot_v240.js`: PASS — migración de localStorage a IndexedDB antes de cargar módulos, verificación, liberación de cuota, reconciliación con copia heredada coexistente y caché v240.
+- `audits/test_primary_persistence_v240.js`: PASS — `saveDBDurable()` espera escritura IndexedDB y no intenta guardar la biblioteca principal en localStorage.
+- `audits/test_itinerarios_v240.js`: PASS — regresión de itinerarios.
+- `audits/test_fixes_v240.js`: PASS — regresión de metas y recorrido.
+- `audits/test_normalization_backup_v240.js`: PASS — fusiones de editoriales/autores/idiomas, renombrado, restauración selectiva, preservación de registros ajenos, rollback ante fallo de persistencia y descarga alternativa.
 
-1. En un perfil de prueba, abrir Mapas → Normalizar nombres → Editoriales.
-2. Fusionar dos nombres de prueba y verificar que aparece un respaldo en **Respaldos y restauración**.
-3. Exportar el respaldo individual y comprobar que el archivo JSON se descarga.
-4. Restaurar el respaldo y verificar que las fichas afectadas vuelven a su estado anterior.
-5. Probar Editar nombre canónico y luego restaurar.
-6. Si existen respaldos antiguos en localStorage, exportarlos, migrarlos a IndexedDB y solo entonces, si se desea, eliminar la copia local desde el gestor.
-7. Verificar sincronización real entre dispositivos después de una fusión de prueba.
+Los mensajes de error de cuota y fallo IndexedDB que aparecen en la prueba de normalización son fallos deliberadamente simulados para comprobar el rollback y el fallback JSON; la prueba termina PASS.
 
-No ejecutar pruebas destructivas con nombres reales sin antes exportar un respaldo general de LUMEN.
+## Consideraciones de datos y despliegue
+
+- La migración es no destructiva: la clave `lumen_db_v1` solo se elimina después de escribir y leer de vuelta un snapshot válido en IndexedDB.
+- Una vez migrada la biblioteca, v240 considera IndexedDB como almacenamiento principal. **No se debe volver a publicar v239 sobre el mismo perfil sin exportar/restaurar antes**, porque v239 no sabe leer el nuevo almacén principal.
+- IndexedDB es local al navegador y origen. La sincronización Firestore sigue siendo el mecanismo entre dispositivos; no se cambió el esquema de nube.
+- Los respaldos incrementales de normalización siguen siendo locales y exportables a JSON.
+- La primera apertura de v240 puede tardar más mientras se migra la biblioteca. No cerrar la pestaña hasta que LUMEN termine de cargar.
+- Se recomienda realizar una exportación general de la biblioteca antes de publicar una versión nueva, como medida preventiva.
+
+## Pruebas manuales pendientes
+
+1. Publicar v240 en el mismo origen donde se usa v239 y abrirla con conexión estable.
+2. Esperar el mensaje de arranque y confirmar que la biblioteca conserva el mismo número de registros.
+3. Abrir Mapas → Normalizar nombres → Editoriales y fusionar dos nombres de prueba.
+4. Confirmar que la operación termina y que aparece un respaldo en el gestor.
+5. Restaurar ese respaldo y comprobar que vuelve el nombre original.
+6. Revisar la consola: no debe aparecer `QuotaExceededError` para `lumen_db_v1`; esa clave ya no debe ser el destino de escritura principal.
+7. Comprobar sincronización Firestore y apertura en un segundo dispositivo.
