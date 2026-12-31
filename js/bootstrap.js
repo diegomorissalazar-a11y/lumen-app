@@ -1,7 +1,7 @@
-// LUMEN v241 — bootstrap modular
+// LUMEN v242 — bootstrap modular
 'use strict';
 
-const LUMEN_ASSET_VERSION = '241';
+const LUMEN_ASSET_VERSION = '242';
 const lumenVersionedPath = path => path + (path.includes('?') ? '&' : '?') + 'v=' + LUMEN_ASSET_VERSION;
 
 
@@ -37,7 +37,7 @@ function writeLumenPrimarySnapshot(raw){
     tx.onabort=()=>reject(tx.error||new Error('El guardado de la biblioteca fue abortado.'));
   }));
 }
-// v241 — barrera persistente para normalizaciones pendientes de sincronizar.
+// v242 — barrera persistente para normalizaciones pendientes de sincronizar.
 // Usa la misma base IndexedDB principal; nunca se considera una confirmación de Firebase.
 async function readLumenNormalizationSyncFlag(){
   const idb=await openLumenPrimaryStorageDB();
@@ -208,7 +208,7 @@ function loadScript(path) {
 async function bootLumen() {
   const bootStarted = performance.now();
   const phase = (name, ms, count) => window.__LUMEN_DIAGNOSTICS__.bootPhases.push({phase:name,ms:Math.round(ms),count});
-  window.__LUMEN_DIAGNOSTICS__ = {version:'241',bootStarted,resources:[],failures:[],bootPhases:[],moduleTimings:[],bootDurationMs:null};
+  window.__LUMEN_DIAGNOSTICS__ = {version:'242',bootStarted,resources:[],failures:[],bootPhases:[],moduleTimings:[],bootDurationMs:null};
   const status = document.getElementById('boot-status');
   try {
     const htmlStarted = performance.now();

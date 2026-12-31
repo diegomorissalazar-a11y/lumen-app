@@ -1,49 +1,36 @@
-# LUMEN v241 — Corrección de persistencia de fusiones y sincronización
+# LUMEN v242 — Consistencia de autores, editoriales e idiomas
 
-Base: LUMEN v240. Entrega: 30-12-2026.
+Versión base: v241 · Fecha: 31-12-2026.
 
-## Corrección principal
+## Cambios
 
-En v240 la fusión de «Editorial Anagrama» → «Anagrama» podía mostrar éxito tras guardar en IndexedDB, pero no escribía explícitamente el cambio a Firebase. Una lectura remota posterior podía recuperar los registros antiguos.
+- Motor común de fusiones y renombramientos de autores, editoriales e idiomas; conserva la estructura bibliográfica existente.
+- Reconciliación de nombres e identificadores canónicos y alias, sin alterar las fichas no involucradas.
+- Editoriales: normalización conjunta de ficha, edición consultada, edición bibliográfica, inventario y relaciones asociadas.
+- Autores: mantiene autorías múltiples, referencias de autor y mapas de influencias; no fusiona por semejanza sin aprobación.
+- Idiomas: integra equivalencias aprobadas con alias manuales sin confundir idioma original y de edición.
+- Normalización posterior de registros antiguos o remotos, incluida la llegada de catálogos desactualizados.
+- Verificación previa al mensaje de éxito, respaldos incrementales de IndexedDB y restauración.
 
-La v241 incorpora una barrera persistente de sincronización y fuerza el envío cloud de fusiones, renombrados y restauraciones tras verificar la persistencia local. Una lectura de nube anterior se pospone hasta que se confirme la sincronización. Los guardados cloud se serializan y la barrera permanece tras recargar si hay un envío pendiente.
+## Archivos de aplicación modificados
 
-La interfaz distingue:
-- **Actualizadas y sincronizadas en nube**: escritura cloud confirmada.
-- **Guardadas localmente; sincronización pendiente**: dato conservado en IndexedDB; se reintentará el envío.
+`index.html`, `manifest.json`, `js/bootstrap.js`, `js/core/01-firebase-data.js`, `js/core/02-canonical-history-sync.js`, `js/core/17-sync-v2.js`, `js/features/13-movies-normalization.js`.
 
-No se incorpora ningún cambio destructivo ni se exige limpiar la base de datos.
+## Módulos protegidos y no tocados
 
-## Archivos modificados
+Inicio, Mi Año, itinerarios, hábitos, estadísticas, portadas, autenticación, sistema de metas, estilos y vistas. No se eliminan registros ni se hace una migración destructiva.
 
-- `js/bootstrap.js`
-- `js/core/18-local-persistence-actions.js`
-- `js/features/13-movies-normalization.js`
-- `index.html`
-- `manifest.json`
+## Publicación
 
-## Módulos no modificados
-
-Auth, itinerarios, planes lectores, lectura, estadísticas, portadas, mapas, estilos, esquema Firestore y catálogo bibliográfico fuera de normalización.
-
-## Auditoría
-
-- Funciones: 1.053 → 1.058 (+5)
-- Variables: 4.127 → 4.141 (+14)
-- Archivos JS: 31 → 31
-- Funciones eliminadas: 0
-- Pruebas automatizadas: 6 suites aprobadas.
-
-El detalle se encuentra en `audits/AUDITORIA_v241.md`.
+Publicar `index.html`, `manifest.json`, las carpetas `js/`, `css/`, `views/`, `assets/` tal como están dentro del ZIP. La carpeta `audits/` puede mantenerse fuera de GitHub. Evitar subir simultáneamente versiones anteriores en otros dispositivos.
 
 ## Prueba manual recomendada
 
-1. Publicar todos los archivos de la aplicación manteniendo `index.html` en la raíz; omitir `audits/` en GitHub si se desea.
-2. Abrir LUMEN v241 en el dispositivo que tiene los cambios; verificar que muestre la versión correcta.
-3. En Mapas → Normalizar → Normalizar nombres → Editoriales, buscar «Anagra» y fusionar «Editorial Anagrama» en «Anagrama» solo una vez.
-4. Confirmar que el mensaje diga **sincronizadas en nube**, o **sincronización pendiente** si no hay conexión. No confundir ambas situaciones.
-5. Volver a buscar «Anagra» sin recargar y después de recargar la app. Se espera un único nombre «Anagrama» con 40 referencias si antes había 17 y 23.
-6. Abrir LUMEN actualizado en el otro dispositivo y verificar el mismo resultado después de sincronizar.
-7. No borrar almacenamiento del navegador. No regresar a versiones anteriores ni editar simultáneamente desde otro dispositivo antes de la comprobación.
+1. Confirmar que aparece v242 y que la biblioteca se carga correctamente.
+2. En Mapas → Normalizar → Normalizar nombres → Editoriales, fusionar «Editorial Anagrama» hacia «Anagrama» una vez.
+3. Buscar «Anagra» tras la operación. Si las 17 y 23 referencias son distintas, comprobar que queda «Anagrama» con 40.
+4. Recargar, repetir la búsqueda y comprobar la misma editorial en una ficha bibliográfica y su edición consultada.
+5. Verificar otro dispositivo después de completar la sincronización, sin eliminar almacenamiento ni respaldos.
+6. Probar renombramiento de autor y unificación de idioma con un caso controlado antes de usar datos extensos.
 
-**Límite:** no hubo conexión a Firebase real durante las pruebas automatizadas; la sincronización real y la interacción móvil requieren validación manual.
+Las pruebas automatizadas no representan sincronización real con Firebase. Consultar `audits/AUDITORIA_v242.md` para resultados y límites.

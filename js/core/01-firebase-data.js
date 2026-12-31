@@ -100,8 +100,22 @@ const IDIOMA_MAP = {
 
 function normalizeIdioma(raw) {
   if (!raw) return '';
-  const key = raw.trim().toLowerCase();
-  return IDIOMA_MAP[key] || (raw.trim().charAt(0).toUpperCase() + raw.trim().slice(1));
+  const rawValue=String(raw).trim();
+  const lookup=rawValue.toLowerCase();
+  const catalog=typeof loadCanonicalEntities==='function'?loadCanonicalEntities():null;
+  const aliases=catalog?.languageAliases||{};
+  const seen=new Set();let value=rawValue;
+  // Manual aliases take precedence; stop cycles and accept historical aliases.
+  for(let i=0;i<12;i++){
+    const key=typeof canonicalText==='function'?canonicalText(value):value.toLowerCase();
+    if(seen.has(key))break;
+    seen.add(key);
+    const next=Object.entries(aliases).find(([alias])=>(typeof canonicalText==='function'?canonicalText(alias):alias.toLowerCase())===key)?.[1];
+    if(!next)break;
+    value=String(next).trim();
+  }
+  const mapped=IDIOMA_MAP[value.toLowerCase()];
+  return mapped||(value.charAt(0).toUpperCase()+value.slice(1));
 }
 
 // Base idiomas siempre disponibles

@@ -178,7 +178,26 @@ function applyRemoteModulesV162(remote) {
   }
   if (Array.isArray(remote.idiomasAprobados)) safeLocalSetItem(IDIOMAS_APROBADOS_KEY, JSON.stringify(remote.idiomasAprobados));
   if (Array.isArray(remote.historicalLines)) saveHistoricalLinesCatalog([...historicalLinesCatalog(),...remote.historicalLines]);
-  if (remote.canonicalEntities) saveCanonicalEntities(remote.canonicalEntities);
+  if(remote.canonicalEntities){
+    const localCatalog=loadCanonicalEntities();
+    const incoming=remote.canonicalEntities;
+    for(const kind of ['authors','publishers']){
+      incoming[kind]=incoming[kind]||{};
+      for(const local of Object.values(localCatalog[kind]||{})){
+        if(!local?.nombreCanonico)continue;
+        for(const [id,old] of Object.entries(incoming[kind])){
+          if(id===local.id)continue;
+          if((local.aliases||[]).some(alias=>canonicalText(alias)===canonicalText(old?.nombreCanonico))){
+            local.aliases=[...new Set([...(local.aliases||[]),...(old?.aliases||[])])];
+            delete incoming[kind][id];
+          }
+        }
+        incoming[kind][local.id]=local;
+      }
+    }
+    incoming.languageAliases={...(incoming.languageAliases||{}),...(localCatalog.languageAliases||{})};
+    saveCanonicalEntities(incoming);
+  }
   if (remote.literaryTaxonomy && typeof saveLiteraryTaxonomy==='function') {
     const mergedTax=typeof mergeLiteraryTaxonomy==='function'?mergeLiteraryTaxonomy(loadLiteraryTaxonomy(),remote.literaryTaxonomy):remote.literaryTaxonomy;
     saveLiteraryTaxonomy(mergedTax);

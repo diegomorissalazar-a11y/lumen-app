@@ -63,6 +63,10 @@ function findCanonicalEntity(kind,name){
   for(const e of Object.values(b)){if(canonicalText(e.nombreCanonico)===norm || (e.aliases||[]).some(a=>canonicalText(a)===norm))return e;}
   return null;
 }
+function canonicalPublisherDisplayName(name){
+  const match=findCanonicalEntity('edi',name);
+  return match?.nombreCanonico||String(name||'').trim();
+}
 function registerCanonicalEntity(kind,name,preferredId=''){
   name=String(name||'').trim(); if(!name)return {id:'',nombreCanonico:'',aliases:[]}; const c=loadCanonicalEntities(),b=catalogBucket(kind,c);
   const existing=findCanonicalEntity(kind,name); if(existing)return existing;
@@ -260,10 +264,21 @@ function ensureBookCanonicalRefs(entry) {
   const ars=authors.map(a=>resolveCanonicalEntity('aut',a,false));
   entry.autorIds=ars.map(x=>x.id).filter(Boolean); entry.autorId=entry.autorIds[0]||'';
   if(ars[0]?.nombreCanonico && authors.length===1) entry.autor=ars[0].nombreCanonico;
-  const pub=entry.editorial?resolveCanonicalEntity('edi',entry.editorial,false):null;
-  entry.editorialId=pub?.id||''; if(pub?.nombreCanonico)entry.editorial=pub.nombreCanonico;
+  const bib=entry.bibliografia||{},consultada=bib.edicionConsultada||{},oldEdition=bib.edicion||{};
+  const publisherName=entry.editorial||consultada.editorial||oldEdition.editorial||'';
+  const pub=publisherName?resolveCanonicalEntity('edi',publisherName,false):null;
+  entry.editorialId=pub?.id||'';
+  if(pub?.nombreCanonico){
+    entry.editorial=pub.nombreCanonico;
+    // Igualar campos secundarios para que una recarga/merge no reintroduzca alias.
+    if(consultada.editorial){const cp=findCanonicalEntity('edi',consultada.editorial);if(cp?.id===pub.id){consultada.editorial=pub.nombreCanonico;consultada.editorialId=pub.id;}}
+    if(oldEdition.editorial){const cp=findCanonicalEntity('edi',oldEdition.editorial);if(cp?.id===pub.id)oldEdition.editorial=pub.nombreCanonico;}
+  }
   const trads=(entry.bibliografia?.edicionConsultada?.traductores||String(entry.traductor||'').split(/\s*;\s*/).filter(Boolean));
   entry.traductorIds=trads.map(t=>resolveCanonicalEntity('tra',t,false).id).filter(Boolean);
+  if(entry.idioma)entry.idioma=normalizeIdioma(entry.idioma);
+  if(entry.idioma_original)entry.idioma_original=normalizeIdioma(entry.idioma_original);
+  if(bib.obraOriginal?.idiomaOriginal)bib.obraOriginal.idiomaOriginal=normalizeIdioma(bib.obraOriginal.idiomaOriginal);
   entry._canonicalModel = 'lumen_book_v2';
   if (entry.historia && typeof entry.historia === 'object') ensureHistoriaCanonicalRefs(entry);
   return entry;
@@ -459,6 +474,8 @@ function mergeEntries(local, remote) {
       else e.type = t;
     }
     if (e.idioma) e.idioma = normalizeIdioma(e.idioma);
+    if(e.idioma_original)e.idioma_original=normalizeIdioma(e.idioma_original);
+    if(e.bibliografia?.obraOriginal?.idiomaOriginal)e.bibliografia.obraOriginal.idiomaOriginal=normalizeIdioma(e.bibliografia.obraOriginal.idiomaOriginal);
     if (e.id && e.id.includes("'")) e.id = e.id.replace(/'/g, '');
     if (e.type === 'serie' && !e.estado) e.estado = 'vista';
     if (e.type === 'serie' && !e.temporadas && e.coleccion) {
@@ -897,6 +914,10 @@ async function syncToFirestoreLegacyV1() {
 function mergeInventory(local, remote) {
   const map = new Map();
   [...(local||[]), ...(remote||[])].forEach(item => {
+    if(item?.editorial){
+      const canonical=canonicalPublisherDisplayName(item.editorial);
+      if(canonical!==item.editorial)item={...item,editorial:canonical,editorialId:findCanonicalEntity('edi',canonical)?.id||item.editorialId};
+    }
     const key = item.inventoryId || inventoryKey(item, true);
     const prev = map.get(key);
     if (!prev || (item._updatedAt||0) >= (prev._updatedAt||0)) map.set(key, item);

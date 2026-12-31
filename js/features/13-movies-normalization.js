@@ -713,58 +713,8 @@ function exactCanonicalPublisherByName(name,catalog) {
   const norm=canonicalText(name), c=catalog||loadCanonicalEntities();
   return Object.values(c.publishers||{}).find(e=>canonicalText(e?.nombreCanonico)===norm) || null;
 }
-function mergePublisherNames(sourceName,targetName) {
-  sourceName=String(sourceName||'').trim();targetName=String(targetName||'').trim();
-  if(!sourceName||!targetName||canonicalText(sourceName)===canonicalText(targetName))return;
-  if(!confirm(`¿Fusionar la editorial «${sourceName}» con «${targetName}»? Se conservarán los libros y se creará un respaldo verificable.`))return;
-  return (async()=>{
-    const catalog=loadCanonicalEntities(),target=exactCanonicalPublisherByName(targetName,catalog)||null,source=exactCanonicalPublisherByName(sourceName,catalog)||null;
-    const sourceAliases=Array.isArray(source?.aliases)?source.aliases:[],targetNameSet=new Set([canonicalText(sourceName),...sourceAliases.map(canonicalText)]);
-    const touchedEntries=(db.entries||[]).filter(e=>e?.type==='libro'&&(targetNameSet.has(canonicalText(e.editorial))||(source?.id&&e.editorialId===source.id)));
-    const inv=loadInventory(),touchedInventory=inv.map((e,index)=>({e,index})).filter(x=>targetNameSet.has(canonicalText(x.e?.editorial))||(source?.id&&x.e?.editorialId===source.id));
-    const touchedRelations=(mapas?.influencias||[]).map((entry,index)=>({group:'influencias',index,entry})).filter(x=>(source?.id&&x.entry?.editorial_id===source.id)||targetNameSet.has(canonicalText(x.entry?.editorial)));
-    const canonicalIds=[source?.id,target?.id,canonicalEntityId('edi',sourceName),canonicalEntityId('edi',targetName)].filter(Boolean);
-    const snapshots={entries:lumenNormEntrySnapshots(touchedEntries),inventory:lumenNormInventorySnapshots(touchedInventory),relations:lumenNormRelationSnapshots(touchedRelations),canonical:lumenNormCanonicalSnapshots(catalog,canonicalIds,'publishers'),languageAliases:null,unscopedRelations:[]};
-    const backup=lumenNormRecordFromSnapshots('merge','editoriales',sourceName,targetName,snapshots);
-    if(!await persistNormalizationBackupOrOfferDownload(backup))return;
-    await beginLumenNormalizationMutation();
-    const oldEntries=lumenNormClone(db.entries||[]),oldInvRaw=localStorage.getItem(INVENTORY_KEY),oldMapsRaw=localStorage.getItem(MAPAS_KEY),oldCanonicalRaw=localStorage.getItem(CANONICAL_ENTITIES_KEY),oldMaps=lumenNormClone(mapas||loadMapas());
-    try{
-      const nextCatalog=loadCanonicalEntities(),bucket=nextCatalog.publishers||{};
-      let dst=Object.values(bucket).find(e=>canonicalText(e?.nombreCanonico)===canonicalText(targetName));
-      if(!dst){const id=canonicalEntityId('edi',targetName);dst=bucket[id]||{id,nombreCanonico:targetName,aliases:[]};}
-      dst.aliases=dst.aliases||[];
-      [sourceName,...sourceAliases].forEach(alias=>{if(canonicalText(alias)!==canonicalText(dst.nombreCanonico)&&!dst.aliases.some(a=>canonicalText(a)===canonicalText(alias)))dst.aliases.push(alias);});
-      bucket[dst.id]=dst;if(source?.id&&source.id!==dst.id)delete bucket[source.id];nextCatalog.publishers=bucket;
-      let changed=0;
-      (db.entries||[]).forEach(e=>{
-        if(e?.type!=='libro')return;
-        const matches=(source?.id&&e.editorialId===source.id)||targetNameSet.has(canonicalText(e.editorial));
-        if(!matches)return;
-        e.editorial=dst.nombreCanonico;e.editorialId=dst.id;e._updatedAt=Date.now();
-        if(e.bibliografia?.edicionConsultada)e.bibliografia.edicionConsultada.editorial=dst.nombreCanonico;
-        if(e.bibliografia?.edicion)e.bibliografia.edicion.editorial=dst.nombreCanonico;
-        changed++;
-      });
-      inv.forEach(item=>{if(targetNameSet.has(canonicalText(item.editorial))||(source?.id&&item.editorialId===source.id)){item.editorial=dst.nombreCanonico;item.editorialId=dst.id;item._updatedAt=Date.now();}});
-      (mapas?.influencias||[]).forEach(rel=>{if((source?.id&&rel.editorial_id===source.id)||targetNameSet.has(canonicalText(rel.editorial))){rel.editorial=dst.nombreCanonico;rel.editorial_id=dst.id;}});
-      const catalogRaw=JSON.stringify(nextCatalog),invRaw=JSON.stringify(inv),mapsRaw=JSON.stringify(mapas);
-      if(!safeLocalSetItem(CANONICAL_ENTITIES_KEY,catalogRaw,{prune:true})||localStorage.getItem(CANONICAL_ENTITIES_KEY)!==catalogRaw)throw new Error('No se pudo guardar el catálogo canónico.');
-      if(!safeLocalSetItem(INVENTORY_KEY,invRaw,{prune:true})||localStorage.getItem(INVENTORY_KEY)!==invRaw)throw new Error('No se pudo guardar el inventario.');
-      if(touchedRelations.length&&(!safeLocalSetItem(MAPAS_KEY,mapsRaw,{prune:true})||localStorage.getItem(MAPAS_KEY)!==mapsRaw))throw new Error('No se pudo guardar el mapa.');
-      if(!await saveDBDurable())throw new Error('No se pudo guardar la biblioteca en IndexedDB.');
-      backup.status='completed';backup.completedAt=new Date().toISOString();backup.changedReferences=changed;await updateLumenNormBackup(backup);
-      const cloudResult=await finishLumenNormalizationMutation();
-      showToast(cloudResult.synced?`✓ ${changed} libros normalizados y sincronizados en nube`:`✓ ${changed} libros normalizados localmente; sincronización pendiente`,5000);
-      runPublisherNormalization();if(typeof renderInventory==='function'&&libFilter==='inventario')renderInventory();
-    }catch(err){
-      db.entries=oldEntries;mapas=oldMaps;restoreLocalStorageRaw(INVENTORY_KEY,oldInvRaw);restoreLocalStorageRaw(MAPAS_KEY,oldMapsRaw);restoreLocalStorageRaw(CANONICAL_ENTITIES_KEY,oldCanonicalRaw);
-      try{await saveDBDurable();}catch(rollbackErr){console.error('[LUMEN v240] No se pudo persistir rollback de biblioteca:',rollbackErr);}
-      backup.status='operation_failed';backup.failure=String(err?.message||err);await updateLumenNormBackup(backup).catch(()=>{});
-      await cancelLumenNormalizationMutation().catch(e=>console.error('[LUMEN v241] Barrera de rollback editorial:',e));
-      console.error('[LUMEN v240] Normalización editorial cancelada:',err);showToast('No se completó la fusión editorial. Se conservó el respaldo: '+err.message);
-    }
-  })().catch(err=>{console.error('[LUMEN v240] Editoriales:',err);showToast('No se pudo completar la fusión: '+err.message);});
+function mergePublisherNames(sourceName,targetName){
+  return lumenRunManualNormMerge('editoriales',sourceName,targetName);
 }
 function discardPublisherPair(a,b) {
   const list=publisherNormBlacklist(), key=publisherPairKey(a,b); if(!list.includes(key)) list.push(key); savePublisherNormBlacklist(list); runPublisherNormalization();
@@ -1096,22 +1046,8 @@ function runIdiomasAnalisis() {
   }).join('');
 }
 
-function unificarIdioma(canonico, reemplazar) {
-  db.entries.filter(e => e.type === 'libro' && e.idioma).forEach(e => {
-    if (normStr(e.idioma) === normStr(reemplazar)) {
-      e.idioma = canonico;
-      e._updatedAt = Date.now();
-    }
-  });
-  // Agregar canónico a aprobados si no está
-  if (!idiomasAprobados.some(a => normStr(a) === normStr(canonico))) {
-    idiomasAprobados.push(canonico);
-    saveIdiomasAprobados(idiomasAprobados);
-  }
-  saveDB();
-  showToast('✓ Unificado: "' + reemplazar + '" → "' + canonico + '"');
-  runIdiomasAnalisis();
-  renderIdiomasAprobados();
+function unificarIdioma(canonico,reemplazar){
+  return lumenRunManualNormMerge('idiomas',reemplazar,canonico);
 }
 
 function aprobarYUnificarIdioma(valor) {
@@ -1395,8 +1331,8 @@ function manualNormValues(type=_manualNormType){
   const counts=new Map(), c=loadCanonicalEntities(), bucket=c.authors||{};
   const resolve=name=>{
     const t=String(name||'').trim();if(!t)return '';
-    if(type==='idiomas'){const c=loadCanonicalEntities();return c.languageAliases?.[t]||t;}
-    if(type!=='autores')return t;
+    if(type==='idiomas')return normalizeIdioma(t);
+    if(type==='editoriales')return findCanonicalEntity('edi',t)?.nombreCanonico||t;
     if(typeof isRetiredCollectiveAuthor==='function'&&isRetiredCollectiveAuthor(t))return '';
     const match=Object.values(bucket).find(e=>e&&[e.nombreCanonico,...(e.aliases||[])].some(n=>canonicalText(n)===canonicalText(t)));
     return match?.nombreCanonico||t;
@@ -1752,35 +1688,161 @@ async function restoreLegacyLumenNormBackup(key){
   }catch(err){showToast('No se pudo migrar/restaurar el respaldo antiguo: '+err.message);}
 }
 
+// v242 — Motor unificado de identidad. La comparación se hace por nombre normalizado,
+// y las referencias canónicas por ID. No mezcla idioma de la obra con idioma de edición.
+function lumenTaxonomyMatch(a,b){return !!canonicalText(a)&&canonicalText(a)===canonicalText(b);}
+function lumenTaxonomyAuthorReplace(value,from,to){
+  return String(value||'').split(/\s*;\s*/).map(n=>lumenTaxonomyMatch(n,from)?to:n).join('; ');
+}
+function lumenTaxonomyFields(type,entry,from,sourceId){
+  if(!entry||entry.type!=='libro')return false;
+  const b=entry.bibliografia||{},ed=b.edicionConsultada||{},old=b.edicion||{},original=b.obraOriginal||{};
+  if(type==='autores')return String(entry.autor||'').split(/\s*;\s*/).some(n=>lumenTaxonomyMatch(n,from))||
+    !!sourceId&&(entry.autorId===sourceId||(entry.autorIds||[]).includes(sourceId));
+  if(type==='editoriales')return [entry.editorial,ed.editorial,old.editorial].some(n=>lumenTaxonomyMatch(n,from))||
+    !!sourceId&&(entry.editorialId===sourceId||ed.editorialId===sourceId);
+  return [entry.idioma,entry.idioma_original,original.idiomaOriginal].some(n=>lumenTaxonomyMatch(n,from));
+}
+function lumenTaxonomyCanonicalMerge(catalog,type,from,to,preserveId=false){
+  const kind=type==='autores'?'authors':'publishers';
+  if(type==='idiomas'){
+    catalog.languageAliases=catalog.languageAliases||{};
+    for(const [key,value] of Object.entries(catalog.languageAliases))
+      if(lumenTaxonomyMatch(value,from))catalog.languageAliases[key]=to;
+    catalog.languageAliases[from]=to;
+    return {id:'',nombreCanonico:to,sourceIds:[]};
+  }
+  const bucket=catalog[kind]||(catalog[kind]={}),src=[],normFrom=canonicalText(from),normTo=canonicalText(to);
+  if(!normFrom||!normTo||normFrom===normTo)throw new Error('Origen y destino deben ser diferentes.');
+  let dst=Object.values(bucket).find(e=>lumenTaxonomyMatch(e?.nombreCanonico,to));
+  if(!dst&&preserveId)dst=Object.values(bucket).find(e=>lumenTaxonomyMatch(e?.nombreCanonico,from));
+  if(!dst){dst={id:canonicalEntityId(type==='autores'?'aut':'edi',to),nombreCanonico:to,aliases:[]};bucket[dst.id]=dst;}
+  const aliases=new Set([...(dst.aliases||[]),from]);
+  for(const [id,e] of Object.entries(bucket)){
+    if(id===dst.id||!e)continue;
+    if([e.nombreCanonico,...(e.aliases||[])].some(name=>lumenTaxonomyMatch(name,from))){
+      src.push(id);if(e.nombreCanonico)aliases.add(e.nombreCanonico);
+      for(const alias of e.aliases||[])aliases.add(alias);
+      if(type==='autores')dst.autoriaCompuestaProtegida=!!(dst.autoriaCompuestaProtegida||e.autoriaCompuestaProtegida);
+      delete bucket[id];
+    }
+  }
+  dst.nombreCanonico=to;
+  dst.aliases=[...aliases].filter(n=>!lumenTaxonomyMatch(n,to));
+  bucket[dst.id]=dst;
+  return {...dst,sourceIds:src};
+}
+function lumenTaxonomyApply(type,from,to,inventory,sourceIds=[],preserveId=false){
+  const canonical=loadCanonicalEntities(),result=lumenTaxonomyCanonicalMerge(canonical,type,from,to,preserveId);
+  const oldIds=new Set([...sourceIds,...(result.sourceIds||[])]);
+  oldIds.delete(result.id);
+  let entries=0,inventoryCount=0,relations=0;
+  const updated=()=>Date.now();
+  for(const e of db.entries||[]){
+    if(e?.type!=='libro')continue;
+    const b=e.bibliografia||{},ed=b.edicionConsultada||{},old=b.edicion||{},original=b.obraOriginal||{};
+    let touched=false;
+    if(type==='autores'){
+      if(String(e.autor||'').split(/\s*;\s*/).some(n=>lumenTaxonomyMatch(n,from))){e.autor=lumenTaxonomyAuthorReplace(e.autor,from,to);touched=true;}
+      if(oldIds.has(e.autorId)){e.autorId=result.id;touched=true;}
+      if(Array.isArray(e.autorIds)&&e.autorIds.some(id=>oldIds.has(id))){e.autorIds=[...new Set(e.autorIds.map(id=>oldIds.has(id)?result.id:id))];touched=true;}
+    }else if(type==='editoriales'){
+      for(const obj of [e,ed,old])if(lumenTaxonomyMatch(obj.editorial,from)){obj.editorial=to;touched=true;}
+      if(oldIds.has(e.editorialId)||lumenTaxonomyMatch(e.editorial,to)&&e.editorialId!==result.id){e.editorialId=result.id;touched=true;}
+      if((oldIds.has(ed.editorialId)||lumenTaxonomyMatch(ed.editorial,to))&&ed.editorialId!==result.id){ed.editorialId=result.id;touched=true;}
+    }else{
+      for(const [obj,key] of [[e,'idioma'],[e,'idioma_original'],[original,'idiomaOriginal']])
+        if(lumenTaxonomyMatch(obj[key],from)){obj[key]=to;touched=true;}
+    }
+    if(touched){e._updatedAt=updated();entries++;}
+  }
+  if(type!=='idiomas')for(const item of inventory||[]){
+    let touched=false;
+    if(type==='autores'){
+      if(String(item.autor||'').split(/\s*;\s*/).some(n=>lumenTaxonomyMatch(n,from))){item.autor=lumenTaxonomyAuthorReplace(item.autor,from,to);touched=true;}
+      if(oldIds.has(item.autorId)){item.autorId=result.id;touched=true;}
+      if(Array.isArray(item.autorIds)&&item.autorIds.some(id=>oldIds.has(id))){item.autorIds=[...new Set(item.autorIds.map(id=>oldIds.has(id)?result.id:id))];touched=true;}
+    }else{
+      if(lumenTaxonomyMatch(item.editorial,from)){item.editorial=to;touched=true;}
+      if(oldIds.has(item.editorialId)||lumenTaxonomyMatch(item.editorial,to)&&item.editorialId!==result.id){item.editorialId=result.id;touched=true;}
+    }
+    if(touched){item._updatedAt=updated();inventoryCount++;}
+  }
+  if(type!=='idiomas')for(const group of ['influencias','rutas'])for(const rel of mapas?.[group]||[]){
+    let touched=false;
+    if(type==='autores'){
+      for(const key of ['fuente','fuente_autor','destino_autor','destino'])if(lumenTaxonomyMatch(rel[key],from)){rel[key]=to;touched=true;}
+      for(const key of ['fuente_autor_id','destino_autor_id'])if(oldIds.has(rel[key])){rel[key]=result.id;touched=true;}
+    }else{
+      if(lumenTaxonomyMatch(rel.editorial,from)){rel.editorial=to;touched=true;}
+      if(oldIds.has(rel.editorial_id)){rel.editorial_id=result.id;touched=true;}
+    }
+    if(touched){rel._updatedAt=updated();relations++;}
+  }
+  const raw=JSON.stringify(canonical);
+  if(!safeLocalSetItem(CANONICAL_ENTITIES_KEY,raw,{prune:true})||localStorage.getItem(CANONICAL_ENTITIES_KEY)!==raw)
+    throw new Error('No se pudo persistir el catálogo canónico.');
+  return {entries,inventory:inventoryCount,relations,canonicalId:result.id};
+}
+function lumenTaxonomyResiduals(type,from,oldIds=[]){
+  const ids=new Set(oldIds.filter(Boolean));
+  const entries=(db.entries||[]).filter(e=>lumenTaxonomyFields(type,e,from,null)||(
+    type==='autores'&&(ids.has(e.autorId)||(e.autorIds||[]).some(id=>ids.has(id)))||
+    type==='editoriales'&&(ids.has(e.editorialId)||ids.has(e.bibliografia?.edicionConsultada?.editorialId))));
+  const inventory=type==='idiomas'?[]:loadInventory().filter(e=>type==='autores'?
+    String(e.autor||'').split(/\s*;\s*/).some(n=>lumenTaxonomyMatch(n,from))||ids.has(e.autorId):
+    lumenTaxonomyMatch(e.editorial,from)||ids.has(e.editorialId));
+  const relations=type==='idiomas'?[]:[...(mapas?.influencias||[]),...(mapas?.rutas||[])].filter(rel=>type==='autores'?
+    ['fuente','fuente_autor','destino','destino_autor'].some(k=>lumenTaxonomyMatch(rel[k],from))||['fuente_autor_id','destino_autor_id'].some(k=>ids.has(rel[k])):
+    lumenTaxonomyMatch(rel.editorial,from)||ids.has(rel.editorial_id));
+  return {entries:entries.length,inventory:inventory.length,relations:relations.length};
+}
+function lumenTaxonomyAssert(type,from,to,oldIds=[]){
+  const r=lumenTaxonomyResiduals(type,from,oldIds);
+  if(Object.values(r).some(Boolean))throw new Error(`Persisten referencias antiguas (${r.entries} libros, ${r.inventory} inventario, ${r.relations} relaciones).`);
+  if(type==='idiomas'){
+    if(!lumenTaxonomyMatch(normalizeIdioma(from),to))throw new Error('El alias de idioma no se resuelve al canónico.');
+  }else if(!lumenTaxonomyMatch(findCanonicalEntity(type==='autores'?'aut':'edi',from)?.nombreCanonico,to))
+    throw new Error('El alias no se resuelve a la identidad canónica.');
+  return true;
+}
 function applyManualNormMerge(){
-  const from=document.getElementById('manual-norm-from')?.value||'',to=document.getElementById('manual-norm-to')?.value||'',type=_manualNormType;
-  if(!from||!to||from===to){showToast('Selecciona origen y destino distintos');return;}
-  if(!confirm(`¿Fusionar ${from} → ${to}?\nSe conservará «${to}». Se actualizarán las fichas afectadas y se creará respaldo verificable en IndexedDB antes de guardar.`))return;
+  const from=document.getElementById('manual-norm-from')?.value||'',to=document.getElementById('manual-norm-to')?.value||'';
+  return lumenRunManualNormMerge(_manualNormType,from,to);
+}
+function lumenRunManualNormMerge(type,from,to,options={}){
+  if(!from||!to||lumenTaxonomyMatch(from,to)){showToast('Selecciona origen y destino distintos');return;}
+  if(!confirm(`${options.rename?'¿Cambiar nombre':'¿Fusionar'} ${from} → ${to}?\nSe conservará «${to}». Se actualizarán las fichas afectadas y se creará respaldo verificable en IndexedDB antes de guardar.`))return;
   return (async()=>{
     const inv=loadInventory();
-    const includesAuthor=e=>String(e?.autor||'').split(/\s*;\s*/).includes(from);
-    const touchesBook=e=>e?.type==='libro' && (type==='autores'?includesAuthor(e):type==='editoriales'?e.editorial===from:type==='idiomas'?(e.idioma_original===from||e.idioma===from):false);
-    const touchesInventory=e=>type!=='idiomas' && (type==='autores'?e?.autor===from:e?.editorial===from);
-    const affectedEntries=(db.entries||[]).filter(touchesBook).map(e=>lumenNormClone(e));
-    const affectedInventory=inv.map((e,index)=>({e,index})).filter(({e})=>touchesInventory(e));
+    const includesAuthor=e=>String(e?.autor||'').split(/\s*;\s*/).some(n=>lumenTaxonomyMatch(n,from));
+    const catalogBefore=loadCanonicalEntities();
+    const bucket=type==='autores'?'authors':type==='editoriales'?'publishers':null;
+    const idsFrom=bucket?Object.values(catalogBefore[bucket]||{}).filter(x=>[x.nombreCanonico,...(x.aliases||[])].some(v=>lumenTaxonomyMatch(v,from))).map(x=>x.id):[];
+    const idsTo=bucket?Object.values(catalogBefore[bucket]||{}).filter(x=>lumenTaxonomyMatch(x.nombreCanonico,to)).map(x=>x.id):[];
+    const oldIds=[...new Set([...idsFrom,canonicalEntityId(type==='autores'?'aut':'edi',from)])];
+    const affectedEntries=(db.entries||[]).filter(e=>lumenTaxonomyFields(type,e,from,idsFrom[0])||
+      type==='autores'&&(idsFrom.includes(e.autorId)||(e.autorIds||[]).some(id=>idsFrom.includes(id)))||
+      type==='editoriales'&&idsFrom.includes(e.editorialId));
+    const affectedInventory=inv.map((e,index)=>({e,index})).filter(({e})=>type==='idiomas'?false:type==='autores'?
+      String(e.autor||'').split(/\s*;\s*/).some(n=>lumenTaxonomyMatch(n,from))||idsFrom.includes(e.autorId):
+      lumenTaxonomyMatch(e.editorial,from)||idsFrom.includes(e.editorialId));
     const affectedRelations=[];
-    if(type==='autores')for(const group of ['influencias','rutas']){
-      (mapas?.[group]||[]).forEach((rel,index)=>{if(rel&&['fuente','fuente_autor','destino','destino_autor'].some(k=>rel[k]===from))affectedRelations.push({group,index,entry:lumenNormClone(rel)});});
-    }
-    const rows=type==='autores'&&typeof authorIdentityRowsV208==='function'?authorIdentityRowsV208():[];
-    const sourceCanonical=type==='autores'?findCanonicalEntity('aut',from):null,targetCanonical=type==='autores'?findCanonicalEntity('aut',to):null;
-    const idsFrom=[...new Set([...rows.filter(r=>r.name===from).map(r=>r.id),...(sourceCanonical?[sourceCanonical.id]:[])])];
-    const idsTo=[...new Set([...rows.filter(r=>r.name===to).map(r=>r.id),...(targetCanonical?[targetCanonical.id]:[])])];
-    const sourceId=idsFrom.length===1&&idsTo.length===1&&idsFrom[0]!==idsTo[0]?idsFrom[0]:null;
-    if(sourceId){
-      const seen=new Set(affectedEntries.map(e=>e.id));
-      for(const e of db.entries||[])if(e.type==='libro'&&!seen.has(e.id)&&(e.autorId===sourceId||(e.autorIds||[]).includes(sourceId))){affectedEntries.push(lumenNormClone(e));seen.add(e.id);}
-      for(const group of ['influencias','rutas'])(mapas?.[group]||[]).forEach((rel,index)=>{if(!rel||!['fuente_autor_id','destino_autor_id'].some(k=>rel[k]===sourceId)||affectedRelations.some(x=>x.group===group&&x.index===index))return;affectedRelations.push({group,index,entry:lumenNormClone(rel)});});
-    }
-    const canonicalBefore=type==='autores'?loadCanonicalEntities():null;
-    const canonicalIds=type==='autores'?[...idsFrom,...idsTo,canonicalEntityId('aut',from),canonicalEntityId('aut',to)]:[];
-    const snapshots={entries:lumenNormEntrySnapshots(affectedEntries),inventory:lumenNormInventorySnapshots(affectedInventory),relations:lumenNormRelationSnapshots(affectedRelations),canonical:lumenNormCanonicalSnapshots(canonicalBefore,canonicalIds),languageAliases:type==='idiomas'?{entries:Object.entries(loadCanonicalEntities().languageAliases||{}).filter(([key,val])=>key===from||val===from).map(([key,value])=>({key,exists:true,value}))}:null,unscopedRelations:[]};
-    const backup=lumenNormRecordFromSnapshots('merge',type,from,to,snapshots);
+    if(type!=='idiomas')for(const group of ['influencias','rutas'])
+      (mapas?.[group]||[]).forEach((rel,index)=>{
+        const match=type==='autores'?
+          ['fuente','fuente_autor','destino_autor','destino'].some(k=>lumenTaxonomyMatch(rel?.[k],from))||
+          ['fuente_autor_id','destino_autor_id'].some(k=>idsFrom.includes(rel?.[k])):
+          lumenTaxonomyMatch(rel?.editorial,from)||idsFrom.includes(rel?.editorial_id);
+        if(match)affectedRelations.push({group,index,entry:rel});
+      });
+    const canonicalIds=bucket?[...Object.keys(catalogBefore[bucket]||{}),...idsFrom,...idsTo,
+      canonicalEntityId(type==='autores'?'aut':'edi',from),canonicalEntityId(type==='autores'?'aut':'edi',to)]:[];
+    const languageAliases=type==='idiomas'?{exists:true,value:catalogBefore.languageAliases||{}}:null;
+    const snapshots={entries:lumenNormEntrySnapshots(affectedEntries),inventory:lumenNormInventorySnapshots(affectedInventory),
+      relations:lumenNormRelationSnapshots(affectedRelations),
+      canonical:bucket?lumenNormCanonicalSnapshots(catalogBefore,canonicalIds,bucket):[],languageAliases,unscopedRelations:[]};
+    const backup=lumenNormRecordFromSnapshots(options.rename?'rename':'merge',type,from,to,snapshots);
     backup.affectedAtStart={books:affectedEntries.length,inventory:affectedInventory.length,relations:affectedRelations.length};
     if(!await persistNormalizationBackupOrOfferDownload(backup))return;
     await beginLumenNormalizationMutation();
@@ -1788,42 +1850,24 @@ function applyManualNormMerge(){
     const oldEntries=lumenNormClone(db.entries||[]),oldInventoryRaw=localStorage.getItem(INVENTORY_KEY),oldMapsRaw=localStorage.getItem(MAPAS_KEY),oldCanonicalRaw=localStorage.getItem(CANONICAL_ENTITIES_KEY),oldMaps=lumenNormClone(mapas||loadMapas());
     let changed=0;
     try{
-      const replaceAuthor=x=>String(x||'').split(/\s*;\s*/).map(n=>n===from?to:n).join('; ');
-      (db.entries||[]).forEach(e=>{if(e.type!=='libro')return;let rowChanged=false;
-        if(type==='autores'&&String(e.autor||'').split(/\s*;\s*/).includes(from)){e.autor=replaceAuthor(e.autor);changed++;rowChanged=true;}
-        if(type==='editoriales'&&e.editorial===from){e.editorial=to;if(e.bibliografia?.edicion?.editorial===from)e.bibliografia.edicion.editorial=to;changed++;rowChanged=true;}
-        if(type==='idiomas'&&(e.idioma_original===from||e.idioma===from)){if(e.idioma_original===from)e.idioma_original=to;if(e.idioma===from)e.idioma=to;changed++;rowChanged=true;}
-        if(rowChanged)e._updatedAt=Date.now();
-      });
-      if(type!=='idiomas')inv.forEach(e=>{const field=type==='autores'?'autor':'editorial';if(e[field]===from){e[field]=to;e._updatedAt=Date.now();changed++;}});
-      let canonicalAfter=type==='autores'||type==='idiomas'?loadCanonicalEntities():null;
-      if(type==='autores'){
-        const patch=e=>{if(!e)return;for(const field of ['fuente','fuente_autor','destino','destino_autor'])if(e[field]===from){e[field]=to;changed++;}};
-        (mapas?.influencias||[]).forEach(patch);(mapas?.rutas||[]).forEach(patch);
-        if(idsFrom.length===1&&idsTo.length===1&&idsFrom[0]!==idsTo[0]){
-          const srcId=idsFrom[0],dstId=idsTo[0];
-          (db.entries||[]).forEach(e=>{if(e.type!=='libro')return;if(e.autorId===srcId){e.autorId=dstId;e._updatedAt=Date.now();changed++;}if(Array.isArray(e.autorIds)&&e.autorIds.includes(srcId)){e.autorIds=[...new Set(e.autorIds.map(x=>x===srcId?dstId:x))];e._updatedAt=Date.now();changed++;}});
-          for(const rel of [...(mapas?.influencias||[]),...(mapas?.rutas||[])])for(const k of ['fuente_autor_id','destino_autor_id'])if(rel[k]===srcId){rel[k]=dstId;changed++;}
-          const bucket=canonicalAfter.authors||{};
-          if(bucket[srcId]){const target=bucket[dstId]||{id:dstId,nombreCanonico:to,aliases:[]};target.aliases=[...new Set([...(target.aliases||[]),from,...(bucket[srcId].aliases||[])])];bucket[dstId]=target;delete bucket[srcId];canonicalAfter.authors=bucket;}
-        }else if(idsFrom.length>1||idsTo.length>1)console.warn('[LUMEN v240] IDs de autor ambiguos; no se fusionaron:',from,to);
-        const bucket=canonicalAfter.authors||{};
-        const src=Object.values(bucket).find(e=>e&&canonicalText(e.nombreCanonico)===canonicalText(from));
-        let dst=Object.values(bucket).find(e=>e&&canonicalText(e.nombreCanonico)===canonicalText(to));
-        if(!dst){const id=canonicalEntityId('aut',to);dst=bucket[id]||{id,nombreCanonico:to,aliases:[]};bucket[id]=dst;}
-        if(src&&src.id!==dst.id){dst.aliases=[...new Set([...(dst.aliases||[]),from,...(src.aliases||[])])].filter(n=>canonicalText(n)!==canonicalText(to));dst.autoriaCompuestaProtegida=!!(dst.autoriaCompuestaProtegida||src.autoriaCompuestaProtegida);delete bucket[src.id];}
-        else if(!src)dst.aliases=[...new Set([...(dst.aliases||[]),from])].filter(n=>canonicalText(n)!==canonicalText(to));
-        canonicalAfter.authors=bucket;
+      const result=lumenTaxonomyApply(type,from,to,inv,oldIds,options.rename===true);
+      changed=result.entries+result.inventory+result.relations;
+      if(type!=='idiomas'){
+        const raw=JSON.stringify(inv);
+        if(!safeLocalSetItem(INVENTORY_KEY,raw,{prune:true})||localStorage.getItem(INVENTORY_KEY)!==raw)throw new Error('No se pudo persistir el inventario.');
       }
-      if(type==='idiomas'){
-        canonicalAfter.languageAliases=canonicalAfter.languageAliases||{};canonicalAfter.languageAliases[from]=to;
-        for(const [old,val] of Object.entries(canonicalAfter.languageAliases))if(val===from)canonicalAfter.languageAliases[old]=to;
+      if(type!=='idiomas'){
+        const raw=JSON.stringify(mapas);
+        if(!safeLocalSetItem(MAPAS_KEY,raw,{prune:true})||localStorage.getItem(MAPAS_KEY)!==raw)throw new Error('No se pudo persistir el mapa.');
       }
-      const inventoryRaw=JSON.stringify(inv);
-      if(type!=='idiomas'&&(!safeLocalSetItem(INVENTORY_KEY,inventoryRaw,{prune:true})||localStorage.getItem(INVENTORY_KEY)!==inventoryRaw))throw new Error('No se pudo guardar el inventario.');
-      if(canonicalAfter){const raw=JSON.stringify(canonicalAfter);if(!safeLocalSetItem(CANONICAL_ENTITIES_KEY,raw,{prune:true})||localStorage.getItem(CANONICAL_ENTITIES_KEY)!==raw)throw new Error('No se pudo guardar el catálogo canónico.');}
-      if(type==='autores'){const raw=JSON.stringify(mapas);if(!safeLocalSetItem(MAPAS_KEY,raw,{prune:true})||localStorage.getItem(MAPAS_KEY)!==raw)throw new Error('No se pudo guardar el mapa de influencias.');}
-      if(!await saveDBDurable())throw new Error('No se pudo persistir la biblioteca en IndexedDB.');
+      if(!await saveDBDurable())throw new Error('No se pudo guardar la biblioteca en IndexedDB.');
+      lumenTaxonomyAssert(type,from,to,oldIds.filter(id=>id!==result.canonicalId));
+      const persisted=typeof readLumenPrimarySnapshot==='function'?await readLumenPrimarySnapshot():null;
+      if(persisted?.raw){
+        const stored=JSON.parse(persisted.raw);
+        if((stored.entries||[]).some(e=>lumenTaxonomyFields(type,e,from,idsFrom[0])))
+          throw new Error('La lectura de IndexedDB todavía contiene el nombre original.');
+      }
       backup.status='completed';backup.completedAt=new Date().toISOString();backup.changedReferences=changed;await updateLumenNormBackup(backup);
     }catch(err){
       db.entries=oldEntries;mapas=oldMaps;
@@ -1846,53 +1890,10 @@ function editManualNormCanonicalName(){
   const kind=_manualNormType,oldName=document.getElementById('manual-norm-from')?.value;
   if(!oldName){showToast('Selecciona el nombre a editar');return;}
   const nextName=window.prompt('Nuevo nombre canónico para «'+oldName+'»:',oldName)?.trim();
-  if(!nextName||nextName===oldName)return;
-  if(manualNormValues(kind).some(([n])=>canonicalText(n)===canonicalText(nextName))){showToast('El nombre ya existe. Utiliza Revisar y fusionar.');return;}
-  if(!window.confirm('¿Cambiar «'+oldName+'» por «'+nextName+'» conservando las referencias y el ID? Se guardará un respaldo verificable en IndexedDB.'))return;
-  return (async()=>{
-    const inv=loadInventory(),c=loadCanonicalEntities(),src=kind==='autores'?findCanonicalEntity('aut',oldName):null;
-    const touchedEntries=(db.entries||[]).filter(e=>e.type==='libro'&&(kind==='autores'?String(e.autor||'').split(/\s*;\s*/).includes(oldName):kind==='editoriales'?e.editorial===oldName:(e.idioma===oldName||e.idioma_original===oldName)));
-    const touchedInventory=inv.map((e,i)=>({e,i})).filter(({e})=>kind==='autores'?String(e.autor||'').split(/\s*;\s*/).includes(oldName):kind==='editoriales'&&e.editorial===oldName);
-    const touchedRelations=kind==='autores'?[...(mapas?.influencias||[]).map((r,i)=>({group:'influencias',index:i,entry:r})),...(mapas?.rutas||[]).map((r,i)=>({group:'rutas',index:i,entry:r}))].filter(x=>x.entry&&['fuente','fuente_autor','destino','destino_autor'].some(k=>x.entry[k]===oldName)):[];
-    const canonicalIds=kind==='autores'?[src?.id,canonicalEntityId('aut',oldName),canonicalEntityId('aut',nextName)]:[];
-    const snapshots={entries:lumenNormEntrySnapshots(touchedEntries),inventory:lumenNormInventorySnapshots(touchedInventory),relations:lumenNormRelationSnapshots(touchedRelations),canonical:lumenNormCanonicalSnapshots(c,canonicalIds),languageAliases:kind==='idiomas'?{entries:[{key:oldName,exists:Object.prototype.hasOwnProperty.call(c.languageAliases||{},oldName),value:(c.languageAliases||{})[oldName]}]}:null,unscopedRelations:[]};
-    const backup=lumenNormRecordFromSnapshots('rename',kind,oldName,nextName,snapshots);
-    if(!await persistNormalizationBackupOrOfferDownload(backup))return;
-    await beginLumenNormalizationMutation();
-    const oldEntries=lumenNormClone(db.entries||[]),oldInventoryRaw=localStorage.getItem(INVENTORY_KEY),oldMapsRaw=localStorage.getItem(MAPAS_KEY),oldCanonicalRaw=localStorage.getItem(CANONICAL_ENTITIES_KEY),oldMaps=lumenNormClone(mapas||loadMapas());
-    try{
-      const replace=s=>String(s||'').split(/\s*;\s*/).map(n=>n===oldName?nextName:n).join('; ');
-      for(const e of touchedEntries){
-        if(kind==='autores')e.autor=replace(e.autor);
-        if(kind==='editoriales'){e.editorial=nextName;if(e.bibliografia?.edicion?.editorial===oldName)e.bibliografia.edicion.editorial=nextName;}
-        if(kind==='idiomas'){if(e.idioma===oldName)e.idioma=nextName;if(e.idioma_original===oldName)e.idioma_original=nextName;}
-        e._updatedAt=Date.now();
-      }
-      for(const {e} of touchedInventory){if(kind==='autores')e.autor=replace(e.autor);else e.editorial=nextName;e._updatedAt=Date.now();}
-      for(const rel of touchedRelations)for(const k of ['fuente','fuente_autor','destino','destino_autor'])if(rel.entry[k]===oldName)rel.entry[k]=nextName;
-      if(kind==='autores'){
-        const catalog=loadCanonicalEntities(),bucket=catalog.authors||{},entry=src||{id:canonicalEntityId('aut',oldName),nombreCanonico:oldName,aliases:[]};
-        entry.aliases=[...new Set([...(entry.aliases||[]),oldName])].filter(n=>canonicalText(n)!==canonicalText(nextName));entry.nombreCanonico=nextName;bucket[entry.id]=entry;catalog.authors=bucket;
-        const raw=JSON.stringify(catalog);if(!safeLocalSetItem(CANONICAL_ENTITIES_KEY,raw,{prune:true})||localStorage.getItem(CANONICAL_ENTITIES_KEY)!==raw)throw new Error('No se pudo guardar el catálogo canónico.');
-      }
-      if(kind==='idiomas'){
-        const catalog=loadCanonicalEntities();catalog.languageAliases=catalog.languageAliases||{};catalog.languageAliases[oldName]=nextName;
-        const raw=JSON.stringify(catalog);if(!safeLocalSetItem(CANONICAL_ENTITIES_KEY,raw,{prune:true})||localStorage.getItem(CANONICAL_ENTITIES_KEY)!==raw)throw new Error('No se pudo guardar el catálogo de idiomas.');
-      }
-      if(kind!=='idiomas'){const raw=JSON.stringify(inv);if(!safeLocalSetItem(INVENTORY_KEY,raw,{prune:true})||localStorage.getItem(INVENTORY_KEY)!==raw)throw new Error('No se pudo guardar el inventario.');}
-      if(kind==='autores'){const raw=JSON.stringify(mapas);if(!safeLocalSetItem(MAPAS_KEY,raw,{prune:true})||localStorage.getItem(MAPAS_KEY)!==raw)throw new Error('No se pudo guardar el mapa de influencias.');}
-      if(!await saveDBDurable())throw new Error('No se pudo guardar la biblioteca en IndexedDB.');
-      backup.status='completed';backup.completedAt=new Date().toISOString();backup.changedReferences=touchedEntries.length+touchedInventory.length+touchedRelations.length;await updateLumenNormBackup(backup);
-    }catch(err){
-      db.entries=oldEntries;mapas=oldMaps;restoreLocalStorageRaw(INVENTORY_KEY,oldInventoryRaw);restoreLocalStorageRaw(MAPAS_KEY,oldMapsRaw);restoreLocalStorageRaw(CANONICAL_ENTITIES_KEY,oldCanonicalRaw);
-      try{await saveDBDurable();}catch(rollbackErr){console.error('[LUMEN v240] No se pudo persistir rollback de biblioteca:',rollbackErr);}
-      backup.status='operation_failed';backup.failure=String(err?.message||err);await updateLumenNormBackup(backup).catch(()=>{});
-      await cancelLumenNormalizationMutation().catch(e=>console.error('[LUMEN v241] Barrera de rollback:',e));
-      console.error('[LUMEN v240] Renombrado cancelado y estado previo restaurado:',err);showToast('El cambio de nombre no se completó. Se conservó el respaldo en IndexedDB: '+err.message);return;
-    }
-    const cloudResult=await finishLumenNormalizationMutation();
-    setManualNormType(kind);showToast(cloudResult.synced?'✓ Nombre canónico actualizado y sincronizado.':'✓ Nombre canónico guardado localmente; nube pendiente.',5000);
-  })().catch(err=>{console.error('[LUMEN v240] Renombrado:',err);showToast('No se pudo completar el cambio: '+err.message);});
+  if(!nextName||lumenTaxonomyMatch(nextName,oldName))return;
+  if(manualNormValues(kind).some(([name])=>lumenTaxonomyMatch(name,nextName))){showToast('El nombre ya existe. Utiliza Revisar y fusionar.');return;}
+  // La misma transacción sirve para renombrar, conservando el ID si no hay destino existente.
+  return lumenRunManualNormMerge(kind,oldName,nextName,{rename:true});
 }
 
 // v214.2: Dividir autores es una vista interna de Normalizar nombres.
