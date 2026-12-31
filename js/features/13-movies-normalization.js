@@ -727,6 +727,7 @@ function mergePublisherNames(sourceName,targetName) {
     const snapshots={entries:lumenNormEntrySnapshots(touchedEntries),inventory:lumenNormInventorySnapshots(touchedInventory),relations:lumenNormRelationSnapshots(touchedRelations),canonical:lumenNormCanonicalSnapshots(catalog,canonicalIds,'publishers'),languageAliases:null,unscopedRelations:[]};
     const backup=lumenNormRecordFromSnapshots('merge','editoriales',sourceName,targetName,snapshots);
     if(!await persistNormalizationBackupOrOfferDownload(backup))return;
+    await beginLumenNormalizationMutation();
     const oldEntries=lumenNormClone(db.entries||[]),oldInvRaw=localStorage.getItem(INVENTORY_KEY),oldMapsRaw=localStorage.getItem(MAPAS_KEY),oldCanonicalRaw=localStorage.getItem(CANONICAL_ENTITIES_KEY),oldMaps=lumenNormClone(mapas||loadMapas());
     try{
       const nextCatalog=loadCanonicalEntities(),bucket=nextCatalog.publishers||{};
@@ -753,12 +754,14 @@ function mergePublisherNames(sourceName,targetName) {
       if(touchedRelations.length&&(!safeLocalSetItem(MAPAS_KEY,mapsRaw,{prune:true})||localStorage.getItem(MAPAS_KEY)!==mapsRaw))throw new Error('No se pudo guardar el mapa.');
       if(!await saveDBDurable())throw new Error('No se pudo guardar la biblioteca en IndexedDB.');
       backup.status='completed';backup.completedAt=new Date().toISOString();backup.changedReferences=changed;await updateLumenNormBackup(backup);
-      showToast(`✓ ${changed} libros normalizados como ${dst.nombreCanonico} · respaldo seguro en IndexedDB`);
+      const cloudResult=await finishLumenNormalizationMutation();
+      showToast(cloudResult.synced?`✓ ${changed} libros normalizados y sincronizados en nube`:`✓ ${changed} libros normalizados localmente; sincronización pendiente`,5000);
       runPublisherNormalization();if(typeof renderInventory==='function'&&libFilter==='inventario')renderInventory();
     }catch(err){
       db.entries=oldEntries;mapas=oldMaps;restoreLocalStorageRaw(INVENTORY_KEY,oldInvRaw);restoreLocalStorageRaw(MAPAS_KEY,oldMapsRaw);restoreLocalStorageRaw(CANONICAL_ENTITIES_KEY,oldCanonicalRaw);
       try{await saveDBDurable();}catch(rollbackErr){console.error('[LUMEN v240] No se pudo persistir rollback de biblioteca:',rollbackErr);}
       backup.status='operation_failed';backup.failure=String(err?.message||err);await updateLumenNormBackup(backup).catch(()=>{});
+      await cancelLumenNormalizationMutation().catch(e=>console.error('[LUMEN v241] Barrera de rollback editorial:',e));
       console.error('[LUMEN v240] Normalización editorial cancelada:',err);showToast('No se completó la fusión editorial. Se conservó el respaldo: '+err.message);
     }
   })().catch(err=>{console.error('[LUMEN v240] Editoriales:',err);showToast('No se pudo completar la fusión: '+err.message);});
@@ -1690,12 +1693,13 @@ async function restoreLumenNormBackup(id){
   const oldEntries=lumenNormClone(db.entries||[]),oldInvRaw=localStorage.getItem(INVENTORY_KEY),oldMapRaw=localStorage.getItem(MAPAS_KEY),oldCanonicalRaw=localStorage.getItem(CANONICAL_ENTITIES_KEY);
   const oldMaps=lumenNormClone(mapas||loadMapas()),oldCanonical=lumenNormClone(loadCanonicalEntities());
   try{
+    await beginLumenNormalizationMutation();
     const nextEntries=lumenNormClone(db.entries||[]);
-    (snap.entries||[]).forEach(x=>lumenNormRestoreArraySnapshot(nextEntries,x,'id'));
+    (snap.entries||[]).forEach(x=>{lumenNormRestoreArraySnapshot(nextEntries,x,'id');const e=nextEntries.find(z=>z?.id===x.id);if(e)e._updatedAt=Date.now();});
     const nextInventory=(snap.inventory||[]).length?JSON.parse(localStorage.getItem(INVENTORY_KEY)||'[]'):[];
     (snap.inventory||[]).forEach(x=>{
       if(x.inventoryId&&typeof inventoryTombstones==='function'&&inventoryTombstones()[x.inventoryId])return;
-      lumenNormRestoreArraySnapshot(nextInventory,x,'inventoryId');
+      lumenNormRestoreArraySnapshot(nextInventory,x,'inventoryId');const e=nextInventory.find(z=>z?.inventoryId===x.inventoryId);if(e)e._updatedAt=Date.now();
     });
     const nextMaps=lumenNormClone(loadMapas()||{influencias:[],rutas:[]});
     (snap.relations||[]).forEach(x=>{
@@ -1728,12 +1732,14 @@ async function restoreLumenNormBackup(id){
     record.lastRestoredAt=new Date().toISOString();record.status='restored_once';await updateLumenNormBackup(record);
     try{setManualNormType(_manualNormType);}catch(uiErr){console.warn('[LUMEN v240] No se pudo refrescar el selector de normalización:',uiErr);}
     try{if(typeof renderMapaInfluencias==='function'&&record.entityType==='autores')renderMapaInfluencias();if(typeof renderInventory==='function')renderInventory();}catch(uiErr){console.warn('[LUMEN v240] Restauración guardada; refresco visual pendiente:',uiErr);}
-    showToast('✓ Respaldo restaurado. Se conservaron los registros no afectados.');
+    const cloudResult=await finishLumenNormalizationMutation();
+    showToast(cloudResult.synced?'✓ Respaldo restaurado y sincronizado.':'✓ Respaldo restaurado localmente; nube pendiente.',5000);
     try{await renderLumenNormBackupManager();}catch(uiErr){console.warn('[LUMEN v240] No se pudo refrescar el gestor de respaldos:',uiErr);}
   }catch(err){
     db.entries=oldEntries;mapas=oldMaps;
     restoreLocalStorageRaw(INVENTORY_KEY,oldInvRaw);restoreLocalStorageRaw(MAPAS_KEY,oldMapRaw);restoreLocalStorageRaw(CANONICAL_ENTITIES_KEY,oldCanonicalRaw);
     try{await saveDBDurable();}catch(rollbackErr){console.error('[LUMEN v240] No se pudo persistir rollback de biblioteca:',rollbackErr);}
+    if(window.__LUMEN_NORM_OPERATION_ACTIVE__)await cancelLumenNormalizationMutation().catch(e=>console.error('[LUMEN v241] Barrera de rollback restauración:',e));
     console.error('[LUMEN v240] Restauración fallida:',err);
     showToast('No se completó la restauración: '+err.message+'. Se intentó conservar el estado previo.');
   }
@@ -1777,6 +1783,7 @@ function applyManualNormMerge(){
     const backup=lumenNormRecordFromSnapshots('merge',type,from,to,snapshots);
     backup.affectedAtStart={books:affectedEntries.length,inventory:affectedInventory.length,relations:affectedRelations.length};
     if(!await persistNormalizationBackupOrOfferDownload(backup))return;
+    await beginLumenNormalizationMutation();
 
     const oldEntries=lumenNormClone(db.entries||[]),oldInventoryRaw=localStorage.getItem(INVENTORY_KEY),oldMapsRaw=localStorage.getItem(MAPAS_KEY),oldCanonicalRaw=localStorage.getItem(CANONICAL_ENTITIES_KEY),oldMaps=lumenNormClone(mapas||loadMapas());
     let changed=0;
@@ -1823,12 +1830,14 @@ function applyManualNormMerge(){
       restoreLocalStorageRaw(INVENTORY_KEY,oldInventoryRaw);restoreLocalStorageRaw(MAPAS_KEY,oldMapsRaw);restoreLocalStorageRaw(CANONICAL_ENTITIES_KEY,oldCanonicalRaw);
       try{await saveDBDurable();}catch(rollbackErr){console.error('[LUMEN v240] No se pudo persistir rollback de biblioteca:',rollbackErr);}
       backup.status='operation_failed';backup.failure=String(err?.message||err);await updateLumenNormBackup(backup).catch(()=>{});
+      await cancelLumenNormalizationMutation().catch(e=>console.error('[LUMEN v241] Barrera de rollback:',e));
       console.error('[LUMEN v240] Merge cancelado y estado previo restaurado:',err);showToast('La fusión no se completó. Se conservó el respaldo en IndexedDB: '+err.message);return;
     }
+    const cloudResult=await finishLumenNormalizationMutation();
     setManualNormType(type);
     if(typeof renderMapaInfluencias==='function'&&type==='autores')renderMapaInfluencias();
     if(typeof renderInventory==='function')renderInventory();
-    showToast(`✓ ${changed} referencias actualizadas · respaldo seguro en IndexedDB`);
+    showToast(cloudResult.synced?`✓ ${changed} referencias actualizadas y sincronizadas en nube`:`✓ ${changed} referencias guardadas localmente · sincronización pendiente`,5000);
   })().catch(err=>{console.error('[LUMEN v240] Merge:',err);showToast('No se pudo completar la operación: '+err.message);});
 }
 
@@ -1849,6 +1858,7 @@ function editManualNormCanonicalName(){
     const snapshots={entries:lumenNormEntrySnapshots(touchedEntries),inventory:lumenNormInventorySnapshots(touchedInventory),relations:lumenNormRelationSnapshots(touchedRelations),canonical:lumenNormCanonicalSnapshots(c,canonicalIds),languageAliases:kind==='idiomas'?{entries:[{key:oldName,exists:Object.prototype.hasOwnProperty.call(c.languageAliases||{},oldName),value:(c.languageAliases||{})[oldName]}]}:null,unscopedRelations:[]};
     const backup=lumenNormRecordFromSnapshots('rename',kind,oldName,nextName,snapshots);
     if(!await persistNormalizationBackupOrOfferDownload(backup))return;
+    await beginLumenNormalizationMutation();
     const oldEntries=lumenNormClone(db.entries||[]),oldInventoryRaw=localStorage.getItem(INVENTORY_KEY),oldMapsRaw=localStorage.getItem(MAPAS_KEY),oldCanonicalRaw=localStorage.getItem(CANONICAL_ENTITIES_KEY),oldMaps=lumenNormClone(mapas||loadMapas());
     try{
       const replace=s=>String(s||'').split(/\s*;\s*/).map(n=>n===oldName?nextName:n).join('; ');
@@ -1877,9 +1887,11 @@ function editManualNormCanonicalName(){
       db.entries=oldEntries;mapas=oldMaps;restoreLocalStorageRaw(INVENTORY_KEY,oldInventoryRaw);restoreLocalStorageRaw(MAPAS_KEY,oldMapsRaw);restoreLocalStorageRaw(CANONICAL_ENTITIES_KEY,oldCanonicalRaw);
       try{await saveDBDurable();}catch(rollbackErr){console.error('[LUMEN v240] No se pudo persistir rollback de biblioteca:',rollbackErr);}
       backup.status='operation_failed';backup.failure=String(err?.message||err);await updateLumenNormBackup(backup).catch(()=>{});
+      await cancelLumenNormalizationMutation().catch(e=>console.error('[LUMEN v241] Barrera de rollback:',e));
       console.error('[LUMEN v240] Renombrado cancelado y estado previo restaurado:',err);showToast('El cambio de nombre no se completó. Se conservó el respaldo en IndexedDB: '+err.message);return;
     }
-    setManualNormType(kind);showToast('✓ Nombre canónico actualizado; respaldo seguro en IndexedDB.');
+    const cloudResult=await finishLumenNormalizationMutation();
+    setManualNormType(kind);showToast(cloudResult.synced?'✓ Nombre canónico actualizado y sincronizado.':'✓ Nombre canónico guardado localmente; nube pendiente.',5000);
   })().catch(err=>{console.error('[LUMEN v240] Renombrado:',err);showToast('No se pudo completar el cambio: '+err.message);});
 }
 

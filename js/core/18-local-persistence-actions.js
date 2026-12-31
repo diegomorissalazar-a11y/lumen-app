@@ -203,20 +203,66 @@ async function compactLocalDBOnStartup(){
   }catch(err){console.warn('[LUMEN v240] Compactación/migración local no completada:',err);return false;}
 }
 
-async function syncToFirestore() {
-  if (!currentUser) return;
-  try {
-    await getValidToken();
-    const result = await writeCloudV162(currentUser.uid);
-    setSyncStatus('ok');
-    setLastSync();
-    console.info('[LUMEN v240] Sync V2 OK', result);
-    return result;
-  } catch(e) {
-    setSyncStatus('offline');
-    console.error('[LUMEN v240] Sync V2 error:', e.code || '', e.message, e);
-    throw e;
+let _lumenCloudWriteSerial = Promise.resolve();
+// v241 — una normalización confirmada localmente debe llegar a Firestore antes
+// de aceptar una lectura remota que pueda restaurar valores anteriores.
+async function beginLumenNormalizationMutation(){
+  if(window.__LUMEN_NORM_OPERATION_ACTIVE__)throw new Error('Otra normalización está en curso.');
+  window.__LUMEN_NORM_OPERATION_ACTIVE__=true;
+  window.__LUMEN_NORM_MUTATION_EPOCH__=(window.__LUMEN_NORM_MUTATION_EPOCH__||0)+1;
+  try{
+    await writeLumenNormalizationSyncFlag(true);
+  }catch(err){
+    window.__LUMEN_NORM_OPERATION_ACTIVE__=false;
+    throw new Error('No se pudo proteger la normalización pendiente de sincronizar: '+err.message);
   }
+}
+async function cancelLumenNormalizationMutation(){
+  window.__LUMEN_NORM_OPERATION_ACTIVE__=false;
+  await writeLumenNormalizationSyncFlag(false);
+}
+async function finishLumenNormalizationMutation(){
+  window.__LUMEN_NORM_OPERATION_ACTIVE__=false;
+  if(!currentUser){
+    return {synced:false,reason:'sin sesión activa; cambio local protegido'};
+  }
+  try{
+    // Sincronización explícita, no meramente una cola eventual.
+    await syncToFirestore();
+    return {synced:true};
+  }catch(err){
+    console.warn('[LUMEN v241] Normalización local segura; nube pendiente:',err);
+    // Dejar el marcador en IndexedDB para que una lectura remota no la revierta.
+    queueCloudSyncV178(4000);
+    return {synced:false,reason:err.message};
+  }
+}
+async function syncToFirestore() {
+  // Las escrituras de nube van en serie: un guardado anterior a una fusión
+  // nunca puede finalizar después y sobrescribir su resultado.
+  const task=_lumenCloudWriteSerial.then(async()=>{
+    if (!currentUser) return;
+    if(window.__LUMEN_NORM_OPERATION_ACTIVE__)throw new Error('Normalización en curso: envío pospuesto.');
+    const epoch=window.__LUMEN_NORM_MUTATION_EPOCH__||0;
+    try {
+      await getValidToken();
+      if(window.__LUMEN_NORM_OPERATION_ACTIVE__)throw new Error('Normalización iniciada durante la preparación de nube.');
+      const result=await writeCloudV162(currentUser.uid);
+      // Una operación iniciada mientras se transmitían los datos puede haber
+      // producido un estado nuevo que todavía NO está en este envío.
+      if(window.__LUMEN_NORM_SYNC_PENDING__ && !window.__LUMEN_NORM_OPERATION_ACTIVE__ && epoch===(window.__LUMEN_NORM_MUTATION_EPOCH__||0))await writeLumenNormalizationSyncFlag(false);
+      setSyncStatus('ok');
+      setLastSync();
+      console.info('[LUMEN v241] Sync V2 OK',result);
+      return result;
+    } catch(e) {
+      setSyncStatus('offline');
+      console.error('[LUMEN v241] Sync V2 error:',e.code||'',e.message,e);
+      throw e;
+    }
+  });
+  _lumenCloudWriteSerial=task.catch(()=>{});
+  return task;
 }
 
 function queueCloudSyncV178(delay=900) {
@@ -281,7 +327,7 @@ async function manualSaveToCloud() {
   showToast('⏳ Guardando por bloques...', 2200);
   try {
     await getValidToken();
-    const result = await writeCloudV162(currentUser.uid);
+    const result = await syncToFirestore();
     setLastSync();
     setSyncStatus('ok');
     showToast(`✓ ${result.entryCount} registros guardados en ${result.chunkCount} bloque${result.chunkCount===1?'':'s'}`, 3800);
@@ -294,9 +340,14 @@ async function manualSaveToCloud() {
 
 async function pullAndMerge(uid, silent) {
   try {
+    if(window.__LUMEN_NORM_OPERATION_ACTIVE__)return;
+    if(window.__LUMEN_NORM_SYNC_PENDING__){
+      try{await syncToFirestore();}catch(err){console.warn('[LUMEN v241] Lectura remota pospuesta hasta sincronizar normalización:',err);if(!silent)showToast('La normalización local aún no está sincronizada. Se evitó sobrescribirla.',4500);return;}
+    }
     if (auth.currentUser) await auth.currentUser.getIdToken(false);
     if (typeof readCloudCompatibleV162 !== 'function') throw new Error('Módulo de lectura cloud v2 no está cargado');
     const remote = await readCloudCompatibleV162(uid);
+    if(window.__LUMEN_NORM_OPERATION_ACTIVE__||window.__LUMEN_NORM_SYNC_PENDING__)return;
     if (!remote) { if (!silent) showToast('La nube no tiene datos aún'); return; }
     if(remote.entryTombstones&&typeof mergeLumenEntryTombstones==='function')mergeLumenEntryTombstones(remote.entryTombstones);
     const merged = mergeEntries(db.entries, remote.entries || []);
@@ -335,8 +386,10 @@ function subscribeToFirestore(uid) {
   const manifestRef = cloudDocRefV162(uid, LUMEN_SYNC_MANIFEST_DOC);
   unsubscribeSnapshot = manifestRef.onSnapshot({ includeMetadataChanges:false }, async snap => {
     if (!snap.exists || snap.metadata.hasPendingWrites || isSyncing) return;
+    if(window.__LUMEN_NORM_OPERATION_ACTIVE__||window.__LUMEN_NORM_SYNC_PENDING__)return;
     try {
       const remote = await readCloudV162(uid);
+      if(window.__LUMEN_NORM_OPERATION_ACTIVE__||window.__LUMEN_NORM_SYNC_PENDING__)return;
     if(remote?.canonicalEntities) saveCanonicalEntities(remote.canonicalEntities);
       if (!remote) return;
       if(remote.entryTombstones&&typeof mergeLumenEntryTombstones==='function')mergeLumenEntryTombstones(remote.entryTombstones);

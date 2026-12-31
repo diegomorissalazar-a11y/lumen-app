@@ -1,7 +1,7 @@
-// LUMEN v240 — bootstrap modular
+// LUMEN v241 — bootstrap modular
 'use strict';
 
-const LUMEN_ASSET_VERSION = '240';
+const LUMEN_ASSET_VERSION = '241';
 const lumenVersionedPath = path => path + (path.includes('?') ? '&' : '?') + 'v=' + LUMEN_ASSET_VERSION;
 
 
@@ -37,6 +37,27 @@ function writeLumenPrimarySnapshot(raw){
     tx.onabort=()=>reject(tx.error||new Error('El guardado de la biblioteca fue abortado.'));
   }));
 }
+// v241 — barrera persistente para normalizaciones pendientes de sincronizar.
+// Usa la misma base IndexedDB principal; nunca se considera una confirmación de Firebase.
+async function readLumenNormalizationSyncFlag(){
+  const idb=await openLumenPrimaryStorageDB();
+  return new Promise((resolve,reject)=>{
+    const tx=idb.transaction(LUMEN_PRIMARY_STORE,'readonly');
+    const req=tx.objectStore(LUMEN_PRIMARY_STORE).get('normalizationSync');
+    req.onsuccess=()=>resolve(!!req.result?.pending);
+    req.onerror=()=>reject(req.error||new Error('No se pudo leer la barrera de sincronización.'));
+  });
+}
+async function writeLumenNormalizationSyncFlag(pending){
+  const idb=await openLumenPrimaryStorageDB();
+  return new Promise((resolve,reject)=>{
+    const tx=idb.transaction(LUMEN_PRIMARY_STORE,'readwrite');
+    tx.objectStore(LUMEN_PRIMARY_STORE).put({pending:!!pending,updatedAt:Date.now()},'normalizationSync');
+    tx.oncomplete=()=>{window.__LUMEN_NORM_SYNC_PENDING__=!!pending;resolve(true);};
+    tx.onerror=()=>reject(tx.error||new Error('No se pudo guardar la barrera de sincronización.'));
+    tx.onabort=()=>reject(tx.error||new Error('Guardado de barrera abortado.'));
+  });
+}
 async function prepareLumenPrimaryStorage(){
   const legacyKey='lumen_db_v1';
   let existing=await readLumenPrimarySnapshot();
@@ -67,6 +88,7 @@ async function prepareLumenPrimaryStorage(){
     window.__LUMEN_PRIMARY_STORAGE_MODE__='indexeddb';
     // Eliminar la copia heredada solo después de confirmar que IndexedDB contiene una copia válida y reconciliada.
     try{if(legacyRaw!==null)localStorage.removeItem(legacyKey);}catch(err){console.warn('[LUMEN v240] No se pudo retirar la copia local heredada:',err);}
+    window.__LUMEN_NORM_SYNC_PENDING__=await readLumenNormalizationSyncFlag();
     return {mode:'indexeddb',migrated:false,entries:parsed.entries.length};
   }
   const legacyRaw=localStorage.getItem(legacyKey);
@@ -82,6 +104,7 @@ async function prepareLumenPrimaryStorage(){
     try{localStorage.removeItem(legacyKey);}catch(err){console.warn('[LUMEN v240] Biblioteca migrada; no se pudo liberar la copia local:',err);}
   }
   console.info('[LUMEN v240] Biblioteca principal migrada y verificada en IndexedDB.',parsed.entries.length,'registros');
+  window.__LUMEN_NORM_SYNC_PENDING__=await readLumenNormalizationSyncFlag();
   return {mode:'indexeddb',migrated:!!legacyRaw,entries:parsed.entries.length};
 }
 async function getLumenPrimaryStorageInfo(){
@@ -185,7 +208,7 @@ function loadScript(path) {
 async function bootLumen() {
   const bootStarted = performance.now();
   const phase = (name, ms, count) => window.__LUMEN_DIAGNOSTICS__.bootPhases.push({phase:name,ms:Math.round(ms),count});
-  window.__LUMEN_DIAGNOSTICS__ = {version:'240',bootStarted,resources:[],failures:[],bootPhases:[],moduleTimings:[],bootDurationMs:null};
+  window.__LUMEN_DIAGNOSTICS__ = {version:'241',bootStarted,resources:[],failures:[],bootPhases:[],moduleTimings:[],bootDurationMs:null};
   const status = document.getElementById('boot-status');
   try {
     const htmlStarted = performance.now();

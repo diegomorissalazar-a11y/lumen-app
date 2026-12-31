@@ -1,5 +1,5 @@
 {
-  "version": "240",
+  "version": "241",
   "html": {
     "auth": [
       "views/shell/auth.html"
