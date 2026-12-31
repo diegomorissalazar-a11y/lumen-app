@@ -523,7 +523,8 @@ function showDetail(id) {
     const originalStart=e.periodo_publicacion_inicio??bibObra.periodoInicio??originalYear;
     const originalEnd=e.periodo_publicacion_fin??bibObra.periodoFin??null;
     const originalPeriod=[originalStart,originalEnd].filter((v,i,a)=>v!==null&&v!==undefined&&v!==''&&(i===0||String(v)!==String(a[0]))).join('–');
-    html += row('Autor', e.autor) + row('Editorial', e.editorial||bibEd.editorial) + row('Edición', e.edicion||bibEd.descripcionEdicion||bibEd.numeroEdicion) + row('Ciudad / lugar pub.', e.ciudad_publicacion||e.ciudad||bibEd.ciudad) + row('Año de esta edición', e.anio_pub||bibEd.anio) + row('Publicación original', originalYear) + row('Período original', originalPeriod) + row('Título original', bibObra.tituloOriginal) + row('ISBN', e.isbn||bibEd.isbn) + row('Páginas', e.paginas) + row('Traductor', e.traductor||((bibEd.traductores||[]).join('; '))) + row('Idioma orig.', e.idioma||bibObra.idiomaOriginal) + row('Leído', `${e.mes||''} ${e.anio||''}`) + row('Finalizado', e.finishDate ? fechaCL(String(e.finishDate).split('T')[0]) : '');
+    html += row('Estado de lectura', ({pendiente:'Pendiente',leyendo:'En curso',leido:'Leído',abandonado:'Abandonado'})[e.estado]||'Sin registrar');
+    html += row('Autor', e.autor) + row('Editorial', e.editorial||bibEd.editorial) + row('Edición', e.edicion||bibEd.descripcionEdicion||bibEd.numeroEdicion) + row('Ciudad / lugar pub.', e.ciudad_publicacion||e.ciudad||bibEd.ciudad) + row('Año de esta edición', e.anio_pub||bibEd.anio) + row('Publicación original', originalYear) + row('Período original', originalPeriod) + row('Título original', bibObra.tituloOriginal) + row('ISBN', e.isbn||bibEd.isbn) + row('Páginas', e.paginas) + row('Traductor', e.traductor||((bibEd.traductores||[]).join('; '))) + row('Idioma orig.', e.idioma||bibObra.idiomaOriginal) + (e.estado==='leido' ? row('Fecha de lectura', `${e.mes||''} ${e.anio||''}`.trim()) : '') + row('Finalizado', e.estado==='leido' && e.finishDate ? fechaCL(String(e.finishDate).split('T')[0]) : '');
     html += row('Origen', origenAdquisicionLabel(e.origen_adquisicion));
     html += row('Adquirido', e.fecha_adquisicion ? fechaCL(e.fecha_adquisicion) : '');
     const espera = libroEsperaInfo(e);
@@ -829,7 +830,7 @@ function editEntry(id) {
       document.getElementById('f-anio-lect').value = e.anio||'';
       const origenAdqEl = document.getElementById('f-origen-adq'); if (origenAdqEl) origenAdqEl.value = e.origen_adquisicion || '';
       const fechaAdqEl = document.getElementById('f-fecha-adq'); if (fechaAdqEl) fechaAdqEl.value = e.fecha_adquisicion || '';
-      document.getElementById('f-estado').value = e.estado||'leido';
+      document.getElementById('f-estado').value = e.estado||'pendiente';
       document.getElementById('f-progreso').value = e.progreso||0;
       document.getElementById('prog-pct').textContent = e.progreso||0;
       document.getElementById('progreso-field').style.display  = e.estado==='leyendo'    ? 'block' : 'none';

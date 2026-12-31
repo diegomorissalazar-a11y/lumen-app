@@ -40,6 +40,7 @@
       <select id="inf-filter-evidence" onchange="renderMapaInfluencias()" style="border:1px solid var(--border);padding:5px;background:#fff;"><option value="">Todas las fuentes</option></select>
       <button class="btn btn-secondary btn-sm" style="width:auto;" onclick="exportInfluenciasGephi()">⬇ Gephi</button>
       <span class="map-centrality-legend">Tamaño = autores únicos conectados</span><span style="font-size:9px;display:flex;gap:7px;flex-wrap:wrap;"><b style="color:#e67e22">● Referencia</b><b style="color:#7f8c8d">● Colaboración</b><b style="color:#c8952a">● Influencia declarada</b><b style="color:#2980b9">● Uso/apropiación</b><b style="color:#8e44ad">● Adaptación</b><b style="color:#27ae60">● Contexto</b></span>
+      <span class="map-centrality-legend" style="display:flex;align-items:center;gap:9px;flex-wrap:wrap;" aria-label="Leyenda de estado bibliográfico de autores"><span><span style="color:#171411">●</span> Leído</span><span><span style="color:#737373">●</span> Inventario</span><span><span style="color:#b5a178">◯</span> Ficha sin leer</span><span><span style="color:#9c978e">◯</span> Solo citado</span></span>
       <span id="inf-count" style="font-size:11px;color:var(--ink4);margin-left:auto;"></span>
       <button class="btn btn-secondary btn-sm map-expand-trigger" style="width:auto;" onclick="toggleMapWorkspace('influencias')">⛶ Ampliar</button>
     </div>

@@ -1,7 +1,7 @@
-// LUMEN v242 — bootstrap modular
+// LUMEN v243 — bootstrap modular
 'use strict';
 
-const LUMEN_ASSET_VERSION = '242';
+const LUMEN_ASSET_VERSION = '243';
 const lumenVersionedPath = path => path + (path.includes('?') ? '&' : '?') + 'v=' + LUMEN_ASSET_VERSION;
 
 
@@ -208,7 +208,7 @@ function loadScript(path) {
 async function bootLumen() {
   const bootStarted = performance.now();
   const phase = (name, ms, count) => window.__LUMEN_DIAGNOSTICS__.bootPhases.push({phase:name,ms:Math.round(ms),count});
-  window.__LUMEN_DIAGNOSTICS__ = {version:'242',bootStarted,resources:[],failures:[],bootPhases:[],moduleTimings:[],bootDurationMs:null};
+  window.__LUMEN_DIAGNOSTICS__ = {version:'243',bootStarted,resources:[],failures:[],bootPhases:[],moduleTimings:[],bootDurationMs:null};
   const status = document.getElementById('boot-status');
   try {
     const htmlStarted = performance.now();

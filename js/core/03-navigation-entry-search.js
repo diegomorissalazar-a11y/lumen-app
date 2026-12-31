@@ -139,7 +139,7 @@ function resetForm() {
   });
   const calcEl = document.getElementById('fs-duracion-calc');
   if (calcEl) calcEl.textContent = '';
-  document.getElementById('f-estado').value = 'leido';
+  document.getElementById('f-estado').value = 'pendiente';
   document.getElementById('f-progreso').value = 0;
   document.getElementById('prog-pct').textContent = '0';
   document.getElementById('abandono-field').style.display = 'none';

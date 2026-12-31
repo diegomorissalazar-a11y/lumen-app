@@ -718,13 +718,13 @@ function buildD3Graph(containerId, nodes, links, colorFn, tooltipEdgeFn, fuenteT
 
   node.append('circle')
     .attr('r', d=>nodeR(d))
-    .attr('fill', d=>d.routePerson?'#55758b':(d.authorStatus==='read'?'#171411':(d.authorStatus==='inventory'?'#737373':(d.inLibrary?'var(--ink)':(d.isEvent?'#e8e0d0':'#fff')))))
-    .attr('stroke', d=>d.inLibrary?'var(--gold)':'var(--border)')
+    .attr('fill', d=>d.routePerson?'#55758b':(d.authorStatus==='read'?'#171411':(d.authorStatus==='inventory'?'#737373':(d.authorStatus==='catalog'?'#fff':(d.authorStatus==='external'?'#fff':(d.inLibrary?'var(--ink)':(d.isEvent?'#e8e0d0':'#fff')))))))
+    .attr('stroke', d=>d.authorStatus==='catalog'?'#b5a178':(d.inLibrary?'var(--gold)':'var(--border)'))
     .attr('stroke-width', d => 1 + Math.min(3, (visualMetric[d.id]||0)));
 
   node.append('text').attr('text-anchor','middle').attr('dy',4)
     .attr('font-size', d => Math.max(9, Math.min(13, 9 + (visualMetric[d.id]||0))))
-    .attr('fill', d=>d.routePerson||d.authorStatus==='read'||d.authorStatus==='inventory'?'#fff':(d.inLibrary?'var(--gold)':'var(--ink3)'))
+    .attr('fill', d=>d.routePerson||d.authorStatus==='read'||d.authorStatus==='inventory'?'#fff':(d.authorStatus==='catalog'?'#9f8967':(d.authorStatus==='external'?'var(--ink3)':(d.inLibrary?'var(--gold)':'var(--ink3)'))))
     .text(d=>d.icon||'●');
 
   node.append('text').attr('text-anchor','middle')
@@ -921,11 +921,12 @@ function renderMapaInfluencias() {
   const infMode = (typeof lumenMapInfluenceMode==='function')?lumenMapInfluenceMode():'todos';
   // v216: filtro estricto de ESTADO, sin vecinos externos ni aristas con extremos ocultos.
   // Leído tiene prioridad sobre inventario: los filtros son mutuamente excluyentes.
-  const statusOf = id => readAuthorIds.has(id) ? 'read' : (inventoryAuthorIds.has(id) ? 'inventory' : 'external');
+  // v243: una ficha pendiente NO equivale a lectura; una ficha fuera del inventario tampoco es un ejemplar físico.
+  const statusOf = id => readAuthorIds.has(id) ? 'read' : (inventoryAuthorIds.has(id) ? 'inventory' : (libAuthorIds.has(id) ? 'catalog' : 'external'));
   const selected = id => infMode==='todos'
     || (infMode==='leidos' && statusOf(id)==='read')
     || (infMode==='inventario' && statusOf(id)==='inventory')
-    || (infMode==='ambos' && statusOf(id)!=='external');
+    || (infMode==='ambos' && (statusOf(id)==='read' || statusOf(id)==='inventory'));
   const visibleIds = new Set([...nodeMap.keys()].filter(selected));
   const links = allLinks.filter(e=>visibleIds.has(e.source) && visibleIds.has(e.target));
   const outSets={},inSets={};
