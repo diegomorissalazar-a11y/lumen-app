@@ -268,28 +268,18 @@ function getWeekDaysFromKey(weekKey) {
   return Array.from({ length: 7 }, (_, i) => addDaysToDateStr(weekKey, i));
 }
 
+// Cálculo compartido con el exportador: diferencias históricas ANTES de filtrar el año.
+// year omitido = todos los años, para semanas lunes-domingo que cruzan el 31/12.
 function calcReadingDailyPages(year) {
-  const dias = {}; // YYYY-MM-DD → páginas leídas del día
-  const addToDay = (dateStr, pags) => {
-    if (!dateStr || pags <= 0) return;
-    const ds = String(dateStr).slice(0, 10);
-    if (!ds.startsWith(String(year))) return;
-    dias[ds] = (dias[ds] || 0) + pags;
-  };
-
-  db.entries.filter(e => e.type === 'libro').forEach(e => {
-    const norm = normalizeReadDates(e.readDates || [])
-      .filter(r => r.pag !== null && String(r.date || '').startsWith(String(year)));
-
-    if (norm.length >= 1) {
-      norm.sort((a, b) => String(a.date).localeCompare(String(b.date)));
-      // El primer registro de un libro nuevo también cuenta como páginas leídas del día.
-      addToDay(norm[0].date, Math.max(0, Number(norm[0].pag || 0)));
-      for (let i = 1; i < norm.length; i++) {
-        const diff = Math.max(0, Number(norm[i].pag || 0) - Number(norm[i - 1].pag || 0));
-        addToDay(norm[i].date, diff);
-      }
-    }
+  const dias = {}; // YYYY-MM-DD → páginas efectivamente leídas, no página acumulada
+  const yearPrefix = (year === undefined || year === null) ? null : `${year}-`;
+  (db.entries || []).filter(e => e.type === 'libro').forEach(e => {
+    const porDia = calcPagsByDay(e.readDates || []);
+    Object.entries(porDia).forEach(([dateStr, pags]) => {
+      if (yearPrefix && !dateStr.startsWith(yearPrefix)) return;
+      if (!Number.isFinite(pags) || pags <= 0) return;
+      dias[dateStr] = (dias[dateStr] || 0) + pags;
+    });
   });
   return dias;
 }
@@ -357,26 +347,26 @@ function calcLogrosSemana() {
   const hoyStr = todaySantiagoStr();
   const semanaActualKey = getISOWeekKey(hoyStr);
   const anteriorWk = getISOWeekKey(addDaysToDateStr(hoyStr, -7));
-  const dias = calcReadingDailyPages(yr);
+  // No cortar en 1 de enero: el año calendario y la semana ISO son períodos distintos.
+  const dias = calcReadingDailyPages();
 
-  // Construir mapa semana → páginas desde el mismo detalle diario que alimenta los KPIs.
-  const semanas = {}; // weekKey → pages
+  const semanas = {}; // semana lunes-domingo completa (también en diciembre/enero)
   Object.entries(dias).forEach(([dateStr, pags]) => {
+    if (dateStr > hoyStr) return; // no incorporar registros futuros al control actual
     const wk = getISOWeekKey(dateStr);
     if (!wk) return;
     semanas[wk] = (semanas[wk] || 0) + pags;
   });
 
-  // Filtrar semanas con datos — excluir semana actual si recién empieza.
-  const semanasValidas = Object.entries(semanas)
-    .filter(([wk]) => wk !== semanaActualKey || semanas[wk] >= 20)
+  // Récord contra semanas PREVIAS reales, incluso de 2026 al comenzar 2027.
+  // La primera semana no se considera récord automáticamente cuando no hay historial.
+  const pasadas = Object.entries(semanas)
+    .filter(([wk]) => wk < semanaActualKey)
     .sort((a, b) => a[0].localeCompare(b[0]));
+  const [mejorWk, mejorPags] = pasadas.length
+    ? pasadas.reduce((a, b) => b[1] > a[1] ? b : a)
+    : [semanaActualKey, 0];
 
-  // Mejor semana del año (excluye semana actual si existen semanas pasadas).
-  // Aunque no existan registros, Control de Plan debe mostrarse igual con 0 páginas.
-  const pasadas = semanasValidas.filter(([wk]) => wk !== semanaActualKey);
-  const baseMejor = pasadas.length ? pasadas : (semanasValidas.length ? semanasValidas : [[semanaActualKey, 0]]);
-  const [mejorWk, mejorPags] = baseMejor.reduce((a, b) => b[1] > a[1] ? b : a);
   const elapsedDays = getWeekElapsedDays(semanaActualKey, hoyStr);
   const actualResumen = summarizeWeekReading(dias, semanaActualKey, { limitDays: elapsedDays });
   const anteriorResumenComparable = summarizeWeekReading(dias, anteriorWk, { limitDays: elapsedDays });
@@ -393,15 +383,15 @@ function calcLogrosSemana() {
     return `${lunes.toLocaleDateString('es-CL', opts)} – ${domingo.toLocaleDateString('es-CL', opts)}`;
   };
 
-  const pctMeta = Math.round((semanaActualPags / META_SEMANAL_PAGS) * 100);
+  const pctMeta = META_SEMANAL_PAGS > 0 ? Math.round((semanaActualPags / META_SEMANAL_PAGS) * 100) : 0;
   const sobreMeta = Math.max(0, semanaActualPags - META_SEMANAL_PAGS);
 
   return {
-    mejorSemana: { key: mejorWk, pags: mejorPags, label: fmtSemana(mejorWk) },
+    mejorSemana: { key: mejorWk, pags: mejorPags, label: fmtSemana(mejorWk), hayHistorial: pasadas.length > 0 },
     semanaActual: {
       key: semanaActualKey,
       pags: semanaActualPags,
-      esMejor: semanaActualPags >= mejorPags,
+      esMejor: pasadas.length > 0 && semanaActualPags > mejorPags,
       pctMeta,
       sobreMeta,
       faltanMeta: Math.max(0, META_SEMANAL_PAGS - semanaActualPags),
@@ -410,12 +400,12 @@ function calcLogrosSemana() {
     semanaAnterior: {
       key: anteriorWk,
       pags: anteriorPags,
-      pctMeta: Math.round((anteriorPags / META_SEMANAL_PAGS) * 100),
+      pctMeta: META_SEMANAL_PAGS > 0 ? Math.round((anteriorPags / META_SEMANAL_PAGS) * 100) : 0,
       sobreMeta: Math.max(0, anteriorPags - META_SEMANAL_PAGS),
       resumen: anteriorResumenComparable,
       resumenCompleto: anteriorResumenCompleto
     },
-    totalSemanas: semanasValidas.length,
+    totalSemanas: Object.keys(semanas).length,
     year: yr,
     todayStr: hoyStr,
     elapsedDays,
@@ -472,7 +462,9 @@ function renderLogros() {
     : `Semana anterior: <b>${semanaAnterior.pags} págs</b>`;
   const recordMsg = semanaActual.pags > 0 && semanaActual.esMejor
     ? 'Estás en zona de récord semanal.'
-    : `Récord: <b>${mejorSemana.pags} págs</b> <span style="color:var(--ink4);font-weight:400;">(${mejorSemana.label})</span>`;
+    : mejorSemana.hayHistorial
+      ? `Récord: <b>${mejorSemana.pags} págs</b> <span style="color:var(--ink4);font-weight:400;">(${mejorSemana.label})</span>`
+      : 'Primera semana registrada: aún sin récord anterior.';
 
   const targetHabil = 22;
   const targetInhabil = 35;

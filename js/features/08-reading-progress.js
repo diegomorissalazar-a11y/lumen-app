@@ -743,6 +743,31 @@ function openProgressModal(id) {
   }
   document.getElementById('progress-ritmo-info').innerHTML = ritmoHTML;
   openModal('modal-progress');
+  updateFinishBookAvailability();
+}
+
+// v245: el cierre depende del valor que se está registrando, no del último guardado.
+function currentBookCompletionForFinish() {
+  const id=document.getElementById('progress-entry-id')?.value;
+  const book=(db.entries||[]).find(x=>x.id===id&&x.type==='libro');
+  if(!book)return {complete:false,book:null};
+  const inPages=document.getElementById('progress-pag-section')?.style.display!=='none';
+  const raw=inPages?document.getElementById('progress-pag-input')?.value:document.getElementById('progress-pct-slider')?.value;
+  const value=String(raw??'').trim();
+  const n=Number(value);
+  const limit=inPages?Number(book.paginas):100;
+  return {book,inPages,value:n,limit,complete:value!==''&&Number.isFinite(n)&&limit>0&&n===limit};
+}
+function updateFinishBookAvailability() {
+  const button=document.getElementById('progress-finish-button');
+  if(!button)return;
+  const info=currentBookCompletionForFinish();
+  button.disabled=!info.complete;
+  button.title=info.complete?'Marcar libro como leído':'Completa el 100% antes de terminar';
+  button.style.opacity=info.complete?'1':'0.45';
+  button.style.cursor=info.complete?'pointer':'not-allowed';
+  const note=document.getElementById('progress-finish-help');
+  if(note) note.textContent=info.complete?'Lectura completa · puedes terminar el libro.':(info.inPages&&info.limit>0?`Para terminar, registra la página ${info.limit} de ${info.limit}.`:'Para terminar, registra el 100% de progreso.');
 }
 
 function onProgressSlider(val) {
@@ -751,6 +776,7 @@ function onProgressSlider(val) {
   if (bar) bar.style.width = pct + '%';
   const txt = document.getElementById('progress-pct-label-text');
   if (txt) txt.textContent = pct > 0 ? `${pct}% completado` : '';
+  updateFinishBookAvailability();
 }
 
 function switchProgressMode(mode) {
@@ -779,6 +805,7 @@ function switchProgressMode(mode) {
     document.getElementById('progress-pag-bar').style.width = pct + '%';
     document.getElementById('progress-pag-pct-text').textContent = pct ? `${pct}% completado` : '';
   }
+  updateFinishBookAvailability();
 }
 
 function onProgressPagInput(val) {
@@ -788,6 +815,7 @@ function onProgressPagInput(val) {
   const pct = pags ? Math.round((parseInt(val)||0)/pags*100) : 0;
   document.getElementById('progress-pag-bar').style.width = Math.min(100,pct) + '%';
   document.getElementById('progress-pag-pct-text').textContent = `${pct}% completado`;
+  updateFinishBookAvailability();
 }
 
 function saveProgress() {
@@ -834,14 +862,16 @@ function saveProgress() {
 
 function finishBook() {
   return lumenSafeAction("Terminar libro", () => {
-  const id = document.getElementById('progress-entry-id').value;
-  const e = db.entries.find(x => x.id === id);
-  if (!e) return;
+  const status=currentBookCompletionForFinish();
+  // Defensa de negocio: no depende del botón disabled (teclado, consola, llamadas indirectas).
+  if(!status.complete){showToast('Completa el 100% antes de marcar como leído');updateFinishBookAvailability();return false;}
+  const e=status.book;
+  if(e.estado==='leido'){showToast('Este libro ya figura como leído');return false;}
   const today = todaySantiagoStr();
   const [yy, mm] = today.split('-').map(Number);
   e.estado = 'leido';
   e.progreso = 100;
-  e.progresoPag = e.paginas || e.progresoPag || 0;
+  e.progresoPag = Number(e.paginas)>0 ? Number(e.paginas) : (e.progresoPag || null);
   e.anio = yy;
   e.mes = MESES[(mm || 1) - 1];
   e.finishDate = today;

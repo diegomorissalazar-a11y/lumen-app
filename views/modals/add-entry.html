@@ -73,14 +73,15 @@
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
           <div class="field"><label>Mes lectura</label>
-            <select class="input" id="f-mes"><option value="">—</option>
+            <select class="input" id="f-mes" disabled title="Mes derivado de la fecha de finalización"><option value="">—</option>
               <option>Enero</option><option>Febrero</option><option>Marzo</option><option>Abril</option>
               <option>Mayo</option><option>Junio</option><option>Julio</option><option>Agosto</option>
               <option>Septiembre</option><option>Octubre</option><option>Noviembre</option><option>Diciembre</option>
             </select>
           </div>
-          <div class="field"><label>Año lectura</label><input class="input" type="number" id="f-anio-lect" placeholder="2025"></div>
+          <div class="field"><label>Año lectura</label><input class="input" type="number" id="f-anio-lect" placeholder="Automático" readonly title="Año derivado de la fecha de finalización"></div>
         </div>
+        <div style="font-size:10px;color:var(--ink4);margin:-2px 0 10px;">Mes y año de lectura se derivan de la fecha de finalización; no se editan por separado.</div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
           <div class="field"><label>Origen del libro</label>
             <select class="input" id="f-origen-adq">

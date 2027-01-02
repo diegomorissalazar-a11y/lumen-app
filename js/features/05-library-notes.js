@@ -828,6 +828,7 @@ function editEntry(id) {
       const finishDateEl = document.getElementById('f-finish-date'); if (finishDateEl) finishDateEl.value = e.finishDate ? String(e.finishDate).split('T')[0] : '';
       document.getElementById('f-mes').value = e.mes||'';
       document.getElementById('f-anio-lect').value = e.anio||'';
+      if (finishDateEl?.value && typeof syncReadingMonthYearFromFinishDate==='function') syncReadingMonthYearFromFinishDate(finishDateEl.value);
       const origenAdqEl = document.getElementById('f-origen-adq'); if (origenAdqEl) origenAdqEl.value = e.origen_adquisicion || '';
       const fechaAdqEl = document.getElementById('f-fecha-adq'); if (fechaAdqEl) fechaAdqEl.value = e.fecha_adquisicion || '';
       document.getElementById('f-estado').value = e.estado||'pendiente';

@@ -213,7 +213,9 @@ function renderHeatmap() {
 
 // ── HEATMAP SEMANAL DE CUMPLIMIENTO ──
 function calcWeeklyReadingMeta(year) {
-  const dias = calcReadingDailyPages(year);
+  // Indicadores semanales: sumar lunes a domingo completo incluso en un cambio de año.
+  // Los KPIs anuales y el heatmap diario siguen utilizando calcReadingDailyPages(year).
+  const dias = calcReadingDailyPages();
   const meta = getMetaSemanalPags();
   const firstWeek = getISOWeekKey(`${year}-01-01`);
   const lastWeek = getISOWeekKey(`${year}-12-31`);
@@ -225,8 +227,8 @@ function calcWeeklyReadingMeta(year) {
   while (wk <= lastWeek && guard < 60) {
     const days = getWeekDaysFromKey(wk);
     const daysInYear = days.filter(d => d.startsWith(String(year)));
-    const pages = daysInYear.reduce((acc, d) => acc + (dias[d] || 0), 0);
-    const activeDays = daysInYear.filter(d => (dias[d] || 0) > 0).length;
+    const pages = days.reduce((acc, d) => acc + (dias[d] || 0), 0);
+    const activeDays = days.filter(d => (dias[d] || 0) > 0).length;
     const pct = meta > 0 ? Math.round((pages / meta) * 100) : 0;
     const isCurrent = wk === currentWeek;
     let status = 'Sin lectura';

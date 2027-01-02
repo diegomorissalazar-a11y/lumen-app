@@ -74,10 +74,11 @@
         </div>
       </div>
 
+      <div id="progress-finish-help" role="status" style="font-size:11px;color:var(--ink4);margin:0 0 8px;">Para terminar, completa el 100% de progreso.</div>
       <!-- Botones acción -->
       <div style="display:flex;gap:10px;margin-top:4px;">
         <button class="btn btn-primary" onclick="saveProgress()" style="flex:2;padding:14px;">Guardar</button>
-        <button class="btn" onclick="finishBook()" style="flex:1;background:var(--green);color:var(--cream);font-size:12px;padding:14px;">✓ Terminé</button>
+        <button id="progress-finish-button" class="btn" onclick="finishBook()" disabled style="flex:1;background:var(--green);color:var(--cream);font-size:12px;padding:14px;opacity:.45;cursor:not-allowed;">✓ Terminé</button>
       </div>
     </div>
   </div>

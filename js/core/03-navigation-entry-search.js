@@ -83,7 +83,7 @@ function openModal(id) {
   if (id === 'modal-add' && !editingId) {
     resetForm();
     if(typeof inventoryUpdateFormContentsButton==='function')inventoryUpdateFormContentsButton();
-    document.getElementById('f-anio-lect').value = new Date().getFullYear();
+    document.getElementById('f-anio-lect').value = ''; // v245: no anticipar año de lectura pendiente
     document.getElementById('fp-anio-visto').value = new Date().getFullYear();
     document.getElementById('fs-anio-visto').value = new Date().getFullYear();
     const fdYear = document.getElementById('fd-anio-escuchado'); if (fdYear) fdYear.value = new Date().getFullYear();
@@ -140,6 +140,8 @@ function resetForm() {
   const calcEl = document.getElementById('fs-duracion-calc');
   if (calcEl) calcEl.textContent = '';
   document.getElementById('f-estado').value = 'pendiente';
+  document.getElementById('f-mes').value = '';
+  document.getElementById('f-anio-lect').value = '';
   document.getElementById('f-progreso').value = 0;
   document.getElementById('prog-pct').textContent = '0';
   document.getElementById('abandono-field').style.display = 'none';
@@ -722,7 +724,11 @@ function readingFieldsFromFinishDate(value) {
 
 function syncReadingMonthYearFromFinishDate(value) {
   const d = readingFieldsFromFinishDate(value);
-  if (!d) return;
+  if (!d) {
+    document.getElementById('f-mes').value='';
+    document.getElementById('f-anio-lect').value='';
+    return;
+  }
   const mesEl = document.getElementById('f-mes');
   const anioEl = document.getElementById('f-anio-lect');
   const estadoEl = document.getElementById('f-estado');
@@ -896,8 +902,23 @@ function saveEntry() {
     const manualOriginalYear=parseInt(document.getElementById('f-anio-original')?.value)||null;
     const manualOriginalTitle=document.getElementById('f-titulo-original')?.value?.trim()||'';
     const manualOriginalPeriod=document.getElementById('f-periodo-original')?.value?.trim()||'';
+    const oldBook=editingId?(db.entries||[]).find(x=>x.id===editingId&&x.type==='libro'):null;
     const finished = readingFieldsFromFinishDate(entry.finishDate);
-    if (finished) { entry.finishDate = finished.finishDate; entry.mes = finished.mes; entry.anio = finished.anio; entry.estado = 'leido'; entry.progreso = 100; }
+    if(finished) {
+      entry.finishDate=finished.finishDate;
+      entry.mes=finished.mes;
+      entry.anio=finished.anio;
+      // Una fecha de término explícita implica cierre, salvo corrección manual posterior de estado.
+      entry.estado='leido';entry.progreso=100;
+    } else if(oldBook?.estado==='leido'&&!entry.finishDate&&entry.estado==='leido') {
+      if(oldBook.finishDate){showToast('La fecha de finalización no puede quedar vacía. Selecciona una fecha para rectificarla.');return false;}
+      // Compatibilidad: no inventar fechas a los libros históricos que sólo tienen mes/año.
+      entry.mes=oldBook.mes||'';entry.anio=oldBook.anio||null;
+    } else if(entry.estado==='leido') {
+      showToast('Indica la fecha de finalización para marcar el libro como leído');return false;
+    } else {
+      entry.mes='';entry.anio=null;
+    }
     if (editingId) { const prev=db.entries.find(e=>e.id===editingId); if(Array.isArray(prev?.containedWorkIds)&&prev.containedWorkIds.length){entry.containedWorkIds=prev.containedWorkIds.slice();entry.inventoryContainer=true;} if(prev?.bibliografia) entry.bibliografia=prev.bibliografia; if(prev?.isbn)entry.isbn=prev.isbn; if(prev?.anio_publicacion_original!=null)entry.anio_publicacion_original=prev.anio_publicacion_original; if(prev?.periodo_publicacion_inicio!=null)entry.periodo_publicacion_inicio=prev.periodo_publicacion_inicio; if(prev?.periodo_publicacion_fin!=null)entry.periodo_publicacion_fin=prev.periodo_publicacion_fin; }
     if (_pendingFormBibliography) { entry.bibliografia=_pendingFormBibliography; const bo=_pendingFormBibliography.obraOriginal||{},be=_pendingFormBibliography.edicionConsultada||{}; if(be.isbn)entry.isbn=be.isbn;if(be.editorialId)entry.editorialId=be.editorialId;if(be.traductorIds)entry.traductorIds=be.traductorIds;if(bo.anioPublicacionOriginal!=null)entry.anio_publicacion_original=Number(bo.anioPublicacionOriginal);if(bo.periodoInicio!=null)entry.periodo_publicacion_inicio=Number(bo.periodoInicio);if(bo.periodoFin!=null)entry.periodo_publicacion_fin=Number(bo.periodoFin); _pendingFormBibliography=null; }
     entry.bibliografia=entry.bibliografia||{}; entry.bibliografia.edicionConsultada=entry.bibliografia.edicionConsultada||{}; entry.bibliografia.obraOriginal=entry.bibliografia.obraOriginal||{};
